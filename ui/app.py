@@ -345,6 +345,231 @@ def render_latex_excel_download(df_ok):
         )
 
 
+
+TARGET_COLUMNS = ["Número do ponto de pauta", "Ponto de pauta", "Descrição completa do ponto de pauta"]
+
+
+def normalize_col_name(col: str) -> str:
+    """Normaliza nomes de colunas para matching flexível."""
+    import unicodedata
+    text = unicodedata.normalize("NFKD", col)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return text.strip().lower()
+
+
+def find_target_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Filtra e renomeia colunas do DataFrame para as 3 colunas-alvo."""
+    norm_map = {normalize_col_name(c): c for c in df.columns}
+    
+    target_norm = [
+        ("numero do ponto de pauta", TARGET_COLUMNS[0]),
+        ("ponto de pauta", TARGET_COLUMNS[1]),
+        ("descricao completa do ponto de pauta", TARGET_COLUMNS[2]),
+    ]
+    
+    matched = {}
+    for norm_key, display_name in target_norm:
+        for col_norm, col_orig in norm_map.items():
+            if norm_key in col_norm or col_norm in norm_key:
+                matched[display_name] = col_orig
+                break
+    
+    if len(matched) < 3:
+        # Fallback: se tem >= 5 colunas, pegar as 3 últimas (posições 5, 6, 7 da tabela padrão)
+        if len(df.columns) >= 7:
+            selected = df.iloc[:, [4, 5, 6]].copy()
+            selected.columns = TARGET_COLUMNS
+            return selected
+        elif len(df.columns) >= 3:
+            selected = df.iloc[:, -3:].copy()
+            selected.columns = TARGET_COLUMNS
+            return selected
+        return pd.DataFrame(columns=TARGET_COLUMNS)
+    
+    result = pd.DataFrame()
+    for display_name in TARGET_COLUMNS:
+        result[display_name] = df[matched[display_name]]
+    return result
+
+
+@st.fragment
+def render_comparar_respostas(df_ok):
+    """Renderiza a seção de comparação de respostas lado a lado."""
+    
+    if "show_comparacao" not in st.session_state:
+        st.session_state.show_comparacao = False
+    
+    if st.button("🔍 Comparar Respostas", key="btn_comparar_respostas"):
+        st.session_state.show_comparacao = not st.session_state.show_comparacao
+    
+    if not st.session_state.show_comparacao:
+        return
+    
+    st.markdown("---")
+    st.markdown(
+        '<h3 style="color: #00d4ff;">📊 Comparação de Respostas</h3>',
+        unsafe_allow_html=True
+    )
+    st.caption("Compare as tabelas geradas pelos modelos com a sua planilha de referência.")
+    
+    # Upload da planilha do usuário
+    uploaded_file = st.file_uploader(
+        "📄 Upload da Planilha de Referência (Excel ou CSV)",
+        type=["xlsx", "xls", "csv"],
+        key="compare_upload_file",
+        help="Envie sua planilha com as colunas: Número do ponto de pauta, Ponto de pauta, Descrição completa do ponto de pauta"
+    )
+    
+    # Processar planilha do usuário
+    user_df = pd.DataFrame()
+    if uploaded_file:
+        try:
+            if uploaded_file.name.endswith(".csv"):
+                user_df = pd.read_csv(uploaded_file)
+            else:
+                xls = pd.ExcelFile(uploaded_file)
+                # Se houver múltiplas abas, usar a primeira que tenha dados
+                for sheet_name in xls.sheet_names:
+                    temp = pd.read_excel(xls, sheet_name=sheet_name)
+                    if not temp.empty and len(temp.columns) >= 3:
+                        user_df = temp
+                        break
+                if user_df.empty and len(xls.sheet_names) > 0:
+                    user_df = pd.read_excel(xls, sheet_name=xls.sheet_names[0])
+        except Exception as e:
+            st.error(f"Erro ao ler arquivo: {e}")
+            return
+    
+    if user_df.empty and uploaded_file:
+        st.warning("Não foi possível ler dados da planilha enviada.")
+        return
+    
+    # Filtrar as 3 colunas-alvo da planilha do usuário
+    if not user_df.empty:
+        user_filtered = find_target_columns(user_df)
+    else:
+        user_filtered = pd.DataFrame(columns=TARGET_COLUMNS)
+    
+    # Gerar tabelas filtradas dos modelos
+    model_tables = {}
+    for _, row in df_ok.iterrows():
+        modelo = row["Modelo"]
+        resultado = row.get("Resultado", "")
+        table_df = parse_markdown_table(resultado)
+        if not table_df.empty:
+            filtered = find_target_columns(table_df)
+            if not filtered.empty:
+                model_tables[modelo] = filtered
+    
+    if not model_tables:
+        st.warning("Nenhum modelo gerou dados tabulares para comparação.")
+        return
+    
+    # Estilo CSS para a comparação
+    st.markdown("""
+    <style>
+    .compare-header {
+        background: linear-gradient(135deg, #00d4ff22, #0072ff22);
+        border: 1px solid #00d4ff44;
+        border-radius: 12px;
+        padding: 10px 16px;
+        margin-bottom: 8px;
+        text-align: center;
+    }
+    .compare-header h4 {
+        color: #00d4ff;
+        margin: 0;
+        font-size: 1rem;
+    }
+    .compare-header p {
+        color: #888;
+        margin: 0;
+        font-size: 0.75rem;
+    }
+    .user-header {
+        background: linear-gradient(135deg, #10b98122, #10b98108);
+        border: 1px solid #10b98144;
+        border-radius: 12px;
+        padding: 10px 16px;
+        margin-bottom: 8px;
+        text-align: center;
+    }
+    .user-header h4 {
+        color: #10b981;
+        margin: 0;
+        font-size: 1rem;
+    }
+    .user-header p {
+        color: #888;
+        margin: 0;
+        font-size: 0.75rem;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
+    # Seletor de modelo para comparação
+    model_names = list(model_tables.keys())
+    selected_model = st.selectbox(
+        "Selecione o modelo para comparar",
+        model_names,
+        key="compare_model_select",
+        format_func=lambda x: x.split("/")[-1]
+    )
+    
+    st.markdown("")
+    
+    # Layout lado a lado
+    col_model, col_user = st.columns(2)
+    
+    with col_model:
+        model_short = selected_model.split("/")[-1] if selected_model else ""
+        st.markdown(
+            f'<div class="compare-header"><h4>🤖 {model_short}</h4>'
+            f'<p>Gerado pelo modelo</p></div>',
+            unsafe_allow_html=True
+        )
+        if selected_model and selected_model in model_tables:
+            model_data = model_tables[selected_model]
+            st.dataframe(
+                model_data,
+                use_container_width=True,
+                height=min(400, 45 + len(model_data) * 35),
+                hide_index=True
+            )
+            st.caption(f"{len(model_data)} linhas")
+        else:
+            st.info("Nenhum dado tabular disponível para este modelo.")
+    
+    with col_user:
+        st.markdown(
+            '<div class="user-header"><h4>📋 Planilha do Usuário</h4>'
+            '<p>Referência enviada</p></div>',
+            unsafe_allow_html=True
+        )
+        if not user_filtered.empty:
+            st.dataframe(
+                user_filtered,
+                use_container_width=True,
+                height=min(400, 45 + len(user_filtered) * 35),
+                hide_index=True
+            )
+            st.caption(f"{len(user_filtered)} linhas")
+        elif uploaded_file:
+            st.warning("As colunas-alvo não foram encontradas na planilha.")
+        else:
+            st.info("⬆️ Faça upload de uma planilha de referência acima.")
+    
+    # Resumo da comparação (se ambos disponíveis)
+    if not user_filtered.empty and selected_model in model_tables:
+        model_data = model_tables[selected_model]
+        st.markdown("---")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Linhas (Modelo)", len(model_data))
+        c2.metric("Linhas (Usuário)", len(user_filtered))
+        diff = len(model_data) - len(user_filtered)
+        c3.metric("Diferença", f"{diff:+d} linhas")
+
+
 # CSS customizado
 def inject_custom_css(dark_mode: bool = True):
     """Injeta CSS customizado para tema"""
@@ -697,8 +922,14 @@ if st.session_state.get("start_benchmark", False):
             with tab_llm_outputs:
                 st.subheader("Conteúdo Gerado pelos Modelos")
                 if not df_ok.empty:
-                    render_latex_excel_download(df_ok)
-
+                    col_downloads, col_compare = st.columns([2, 1])
+                    with col_downloads:
+                        render_latex_excel_download(df_ok)
+                    with col_compare:
+                        pass  # espaço reservado para alinhamento
+                    
+                    # Seção de comparação
+                    render_comparar_respostas(df_ok)
                     
                     st.markdown("---")
                     
