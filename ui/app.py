@@ -1,10 +1,12 @@
+import os
+os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+
 """
 Aplicação principal - LLM Benchmarking Pro
 
 Entrada principal refatorada para usar componentes modulares e executar o benchmarking.
 """
 
-import os
 import sys
 import warnings
 import time
