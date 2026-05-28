@@ -1,0 +1,99 @@
+"""
+Gerenciamento seguro de variáveis de ambiente.
+"""
+
+import os
+from pathlib import Path
+from typing import Dict, Optional
+
+from dotenv import load_dotenv, set_key
+
+from src.logger import logger
+
+
+class EnvManager:
+    """Gerenciador de variáveis de ambiente"""
+
+    ENV_PATH = Path(".env")
+    SENSITIVE_KEYS = {
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "MARITACA_API_KEY",
+    }
+
+    @classmethod
+    def load(cls):
+        """Carrega variáveis de .env"""
+        load_dotenv(dotenv_path=cls.ENV_PATH, override=True)
+        logger.info("Environment variables loaded from .env")
+
+    @classmethod
+    def get(cls, key: str, default: Optional[str] = None) -> Optional[str]:
+        """
+        Obtém valor de variável de ambiente.
+
+        Nunca expõe chaves sensíveis em logs.
+        """
+        value = os.getenv(key, default)
+
+        if value and key in cls.SENSITIVE_KEYS:
+            logger.debug(f"Retrieved sensitive key: {key}")
+        else:
+            logger.debug(f"Retrieved key: {key}={value}")
+
+        return value
+
+    @classmethod
+    def set(cls, key: str, value: str) -> bool:
+        """
+        Salva variável de ambiente de forma segura.
+
+        - Valida o valor
+        - Salva em .env
+        - Atualiza session
+        """
+
+        if not key or not value:
+            logger.warning(f"Cannot set empty key/value: {key}")
+            return False
+
+        try:
+            # Limpa valor
+            clean_value = value.strip().replace('"', "").replace("'", "")
+
+            # Salva em memória
+            os.environ[key] = clean_value
+
+            # Salva em arquivo
+            set_key(str(cls.ENV_PATH), key, clean_value)
+
+            if key in cls.SENSITIVE_KEYS:
+                logger.info(f"Updated sensitive key: {key}")
+            else:
+                logger.info(f"Updated key: {key}={clean_value}")
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Failed to set key {key}: {e}", exc_info=True)
+            return False
+
+    @classmethod
+    def get_configured_apis(cls) -> Dict[str, bool]:
+        """Retorna quais APIs estão configuradas"""
+        return {
+            "gemini": bool(cls.get("GEMINI_API_KEY")),
+            "groq": bool(cls.get("GROQ_API_KEY")),
+            "openai": bool(cls.get("OPENAI_API_KEY")),
+            "maritaca": bool(cls.get("MARITACA_API_KEY")),
+        }
+
+    @classmethod
+    def get_configured_count(cls) -> int:
+        """Retorna número de APIs configuradas"""
+        return sum(1 for v in cls.get_configured_apis().values() if v)
+
+
+# Instância global
+env_manager = EnvManager()

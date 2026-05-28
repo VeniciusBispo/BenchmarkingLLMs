@@ -1,0 +1,33 @@
+# Arquivos e pastas ignoradas pelo Streamlit no build
+
+# Testing
+tests/
+pytest.ini
+.pytest_cache/
+.coverage
+
+# Development
+.venv/
+venv/
+*.pyc
+__pycache__/
+.git/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Data
+temp/
+*.pdf
+*.csv
+
+# Sensitive
+.env
+.env.local
+.streamlit/secrets.toml
+
+# Other
+.DS_Store
+*.log
