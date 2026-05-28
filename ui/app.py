@@ -26,6 +26,17 @@ sys.path.insert(0, str(project_root))
 
 import streamlit as st
 
+try:
+    st.set_page_config(
+        page_title="LLM Benchmarking Pro",
+        layout="wide",
+        page_icon="🚀",
+        initial_sidebar_state="expanded"
+    )
+except st.errors.StreamlitAPIException:
+    pass
+
+
 # Imports do projeto
 from src.logger import logger
 from src.utils.env_manager import env_manager
@@ -336,108 +347,120 @@ if st.session_state.get("start_benchmark", False):
     
     if st.button("⬅️ Voltar para a Página Inicial"):
         st.session_state.start_benchmark = False
+        if "benchmark_results" in st.session_state:
+            del st.session_state["benchmark_results"]
         st.rerun()
         
     st.divider()
     
-    benchmark_data = st.session_state.get("benchmark_data", {})
-    uploaded_pdf = benchmark_data.get("pdf")
-    gabarito_text = benchmark_data.get("gabarito")
-    selected_models = benchmark_data.get("models")
-    
-    if not uploaded_pdf or not gabarito_text or not selected_models:
-        st.error("Dados do benchmark incompletos. Por favor, preencha os campos na sidebar.")
+    # Se já temos resultados salvos na sessão, usamos eles para evitar re-execução em downloads/interações
+    if "benchmark_results" in st.session_state:
+        results = st.session_state.benchmark_results
     else:
-        # Criar diretório temporário se não existir
-        os.makedirs("temp", exist_ok=True)
-        temp_path = os.path.join("temp", uploaded_pdf.name)
-        with open(temp_path, "wb") as f:
-            f.write(uploaded_pdf.getbuffer())
+        benchmark_data = st.session_state.get("benchmark_data", {})
+        uploaded_pdf = benchmark_data.get("pdf")
+        gabarito_text = benchmark_data.get("gabarito")
+        selected_models = benchmark_data.get("models")
+        
+        if not uploaded_pdf or not gabarito_text or not selected_models:
+            st.error("Dados do benchmark incompletos. Por favor, preencha os campos na sidebar.")
+            results = []
+        else:
+            # Criar diretório temporário se não existir
+            os.makedirs("temp", exist_ok=True)
+            temp_path = os.path.join("temp", uploaded_pdf.name)
+            with open(temp_path, "wb") as f:
+                f.write(uploaded_pdf.getbuffer())
 
-        results = []
-        progress = st.progress(0, text="Iniciando pipeline...")
-        
-        async def run_benchmark():
-            with st.status("Pipeline de Benchmarking em Execução...", expanded=True) as status:
-                st.write("Passo 1/3: Extraindo texto do PDF...")
-                try:
-                    text_ata = ingestor.extract_text(temp_path)
-                    st.write(f"Texto extraído: {len(text_ata)} caracteres")
-                except Exception as e:
-                    st.error(f"Erro ao extrair texto do PDF: {e}")
-                    status.update(label="Falha na extração de texto", state="error")
-                    return
-                
-                total = len(selected_models)
-                for i, model in enumerate(selected_models):
-                    st.write(f"Passo 2/3: Processando {model}...")
-                    start_t = time.time()
-                    
+            results = []
+            progress = st.progress(0, text="Iniciando pipeline...")
+            
+            async def run_benchmark():
+                with st.status("Pipeline de Benchmarking em Execução...", expanded=True) as status:
+                    st.write("Passo 1/3: Extraindo texto do PDF...")
                     try:
-                        response = await orchestrator.processar_ata(text_ata, model)
+                        text_ata = ingestor.extract_text(temp_path)
+                        st.write(f"Texto extraído: {len(text_ata)} caracteres")
                     except Exception as e:
-                        response = {"status": "error", "error": str(e)}
+                        st.error(f"Erro ao extrair texto do PDF: {e}")
+                        status.update(label="Falha na extração de texto", state="error")
+                        return
                     
-                    elapsed = time.time() - start_t
-                    
-                    if response.get("status") == "success":
-                        content = response.get("content", "")
-                        extracted = content
+                    total = len(selected_models)
+                    for i, model in enumerate(selected_models):
+                        st.write(f"Passo 2/3: Processando {model}...")
+                        start_t = time.time()
                         
-                        st.write(f"Passo 3/3: Calculando métricas para {model}...")
-                        metrics = evaluator.run_suite(extracted, gabarito_text)
+                        try:
+                            response = await orchestrator.processar_ata(text_ata, model)
+                        except Exception as e:
+                            response = {"status": "error", "error": str(e)}
                         
-                        ctx = {
-                            "titulo": "TCC Benchmarking",
-                            "data": "2026",
-                            "participantes": ["LLM"],
-                            "decisoes": extracted
-                        }
-                        tex = renderer.render("ata_template.tex", ctx)
-                        val = validator.check_integrity(tex)
+                        elapsed = time.time() - start_t
                         
-                        results.append({
-                            "Modelo": model,
-                            "Provedor": model.split("/")[0].upper(),
-                            "Levenshtein Sim (%)": round(metrics.get("levenshtein_sim", 0), 2),
-                            "Cosseno Sim": round(metrics.get("cosine_sim", 0), 3),
-                            "Custo (USD)": round(response.get("cost", 0.0), 6),
-                            "Latência (s)": round(elapsed, 2),
-                            "LaTeX Válido": "Sim" if val.get("status") == "Success" else "Não",
-                            "Idêntico": "Sim" if metrics.get("is_identical", False) else "Não",
-                            "Resultado": content,
-                            "Status": "Sucesso"
-                        })
-                    else:
-                        error_msg = response.get("error", "Erro desconhecido")
-                        
-                        # Tratamento amigável para erros de indisponibilidade ou rate limit
-                        if any(term in error_msg.lower() for term in ["503", "serviceunavailableerror", "high demand", "overloaded", "temporary"]):
-                            friendly_msg = "Serviço temporariamente indisponível (limites/alta demanda). Tente novamente em alguns segundos."
-                        elif any(term in error_msg.lower() for term in ["429", "ratelimit", "too many requests"]):
-                            friendly_msg = "Limite de requisições atingido. Tente novamente em alguns segundos."
-                        else:
-                            friendly_msg = error_msg[:200]
+                        if response.get("status") == "success":
+                            content = response.get("content", "")
+                            extracted = content
                             
-                        st.error(f"Falha em {model}: {friendly_msg}")
-                        results.append({
-                            "Modelo": model,
-                            "Provedor": model.split("/")[0].upper(),
-                            "Levenshtein Sim (%)": 0,
-                            "Cosseno Sim": 0,
-                            "Custo (USD)": 0,
-                            "Latência (s)": round(elapsed, 2),
-                            "LaTeX Válido": "N/A",
-                            "Idêntico": "N/A",
-                            "Resultado": f"Falha na execução: {friendly_msg}",
-                            "Status": "Falha"
-                        })
+                            st.write(f"Passo 3/3: Calculando métricas para {model}...")
+                            metrics = evaluator.run_suite(extracted, gabarito_text)
+                            
+                            ctx = {
+                                "titulo": "TCC Benchmarking",
+                                "data": "2026",
+                                "participantes": ["LLM"],
+                                "decisoes": extracted
+                            }
+                            tex = renderer.render("ata_template.tex", ctx)
+                            val = validator.check_integrity(tex)
+                            
+                            results.append({
+                                "Modelo": model,
+                                "Provedor": model.split("/")[0].upper(),
+                                "Levenshtein Sim (%)": round(metrics.get("levenshtein_sim", 0), 2),
+                                "Cosseno Sim": round(metrics.get("cosine_sim", 0), 3),
+                                "Custo (USD)": round(response.get("cost", 0.0), 6),
+                                "Latência (s)": round(elapsed, 2),
+                                "LaTeX Válido": "Sim" if val.get("status") == "Success" else "Não",
+                                "Idêntico": "Sim" if metrics.get("is_identical", False) else "Não",
+                                "Resultado": content,
+                                "Status": "Sucesso"
+                            })
+                        else:
+                            error_msg = response.get("error", "Erro desconhecido")
+                            
+                            # Tratamento amigável para erros de indisponibilidade ou rate limit
+                            if any(term in error_msg.lower() for term in ["503", "serviceunavailableerror", "high demand", "overloaded", "temporary"]):
+                                friendly_msg = "Serviço temporariamente indisponível (limites/alta demanda). Tente novamente em alguns segundos."
+                            elif any(term in error_msg.lower() for term in ["429", "ratelimit", "too many requests"]):
+                                friendly_msg = "Limite de requisições atingido. Tente novamente em alguns segundos."
+                            else:
+                                friendly_msg = error_msg[:200]
+                                
+                            st.error(f"Falha em {model}: {friendly_msg}")
+                            results.append({
+                                "Modelo": model,
+                                "Provedor": model.split("/")[0].upper(),
+                                "Levenshtein Sim (%)": 0,
+                                "Cosseno Sim": 0,
+                                "Custo (USD)": 0,
+                                "Latência (s)": round(elapsed, 2),
+                                "LaTeX Válido": "N/A",
+                                "Idêntico": "N/A",
+                                "Resultado": f"Falha na execução: {friendly_msg}",
+                                "Status": "Falha"
+                            })
+                        
+                        progress.progress((i + 1) / total, text=f"Processado {i+1}/{total} modelos")
                     
-                    progress.progress((i + 1) / total, text=f"Processado {i+1}/{total} modelos")
-                
-                status.update(label="Pipeline Concluído!", state="complete")
-        
-        asyncio.run(run_benchmark())
+                    status.update(label="Pipeline Concluído!", state="complete")
+            
+            asyncio.run(run_benchmark())
+            
+            # Salva resultados no estado da sessão para evitar re-execução em downloads/interações
+            if results:
+                st.session_state.benchmark_results = results
+
 
         if results:
             df = pd.DataFrame(results)
