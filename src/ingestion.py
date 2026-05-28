@@ -1,4 +1,5 @@
 import os
+os.environ.pop("DOCLING_ARTIFACTS_PATH", None)
 from typing import Dict, Any
 
 from docling.datamodel.base_models import InputFormat

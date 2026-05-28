@@ -1,5 +1,6 @@
 import os
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+os.environ.pop("DOCLING_ARTIFACTS_PATH", None)
 
 """
 Aplicação principal - LLM Benchmarking Pro
