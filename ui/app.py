@@ -50,6 +50,61 @@ log = logger.getChild("app")
 env_manager.load()
 
 
+def parse_markdown_table(markdown_text: str) -> pd.DataFrame:
+    """Converte uma tabela em Markdown para um DataFrame do Pandas."""
+    if not markdown_text or not isinstance(markdown_text, str):
+        return pd.DataFrame()
+        
+    lines = [line.strip() for line in markdown_text.strip().split('\n')]
+    table_lines = []
+    for line in lines:
+        if line.startswith('|') and line.endswith('|'):
+            table_lines.append(line)
+            
+    if len(table_lines) < 3:  # Precisa ter no mínimo cabeçalho, separador e 1 linha de dados
+        return pd.DataFrame()
+        
+    def split_row(row_str):
+        cells = row_str.split('|')[1:-1]
+        return [cell.strip() for cell in cells]
+        
+    headers = split_row(table_lines[0])
+    
+    # Ignora separador (índice 1) e processa linhas de dados
+    rows = []
+    for line in table_lines[2:]:
+        row_cells = split_row(line)
+        if len(row_cells) < len(headers):
+            row_cells += [''] * (len(headers) - len(row_cells))
+        else:
+            row_cells = row_cells[:len(headers)]
+        rows.append(row_cells)
+        
+    return pd.DataFrame(rows, columns=headers)
+
+
+def escape_latex(text: str) -> str:
+    """Escapa caracteres especiais do LaTeX para evitar erros de compilação."""
+    if not isinstance(text, str):
+        return str(text)
+        
+    replacements = {
+        '&': r'\&',
+        '%': r'\%',
+        '$': r'\$',
+        '#': r'\#',
+        '_': r'\_',
+        '{': r'\{',
+        '}': r'\}',
+        '~': r'\textasciitilde{}',
+        '^': r'\textasciicircum{}',
+        '\\': r'\textbackslash{}',
+    }
+    for char in sorted(replacements.keys(), key=len, reverse=True):
+        text = text.replace(char, replacements[char])
+    return text
+
+
 def gerar_latex_responses(df):
     latex_content = r"""
 \documentclass{article}
@@ -58,18 +113,11 @@ def gerar_latex_responses(df):
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage[margin=1in]{geometry}
 
-\lstset{
-    breaklines=true,
-    basicstyle=\ttfamily\small,
-    backgroundcolor=\color{gray!10},
-    frame=single,
-    rulecolor=\color{black!30},
-    numbers=left,
-    numberstyle=\tiny,
-}
-
-\title{Respostas Geradas - Benchmarking de LLMs}
+\title{Respostas Extraídas - Benchmarking de LLMs}
 \author{LLM Benchmarking Pro}
 \date{\today}
 
@@ -85,26 +133,51 @@ def gerar_latex_responses(df):
         modelo = row['Modelo']
         resultado = row['Resultado']
         
-        latex_content += f"""
-\\section{{{idx}. {modelo}}}
-
-\\subsection*{{Métricas}}
-\\begin{{itemize}}
-    \\item \\textbf{{Similaridade Levenshtein:}} {row.get('Levenshtein Sim (%)', 'N/A')}\\%
-    \\item \\textbf{{Similaridade Cosseno:}} {row.get('Cosseno Sim', 'N/A')}
-    \\item \\textbf{{Custo (USD):}} \\${row.get('Custo (USD)', 'N/A'):.6f}
-    \\item \\textbf{{Latência (s):}} {row.get('Latencia (s)', 'N/A')}s
-    \\item \\textbf{{LaTeX Válido:}} {row.get('LaTeX Valido', 'N/A')}
-\\end{{itemize}}
-
-\\subsection*{{Resposta Gerada}}
-\\begin{{lstlisting}}[language=Python]
-{resultado}
-\\end{{lstlisting}}
-
-\\vspace{{1cm}}
+        latex_content += f"\\section{{{idx}. {escape_latex(modelo)}}}\n\n"
+        
+        latex_content += r"""
+\subsection*{Métricas de Performance}
+\begin{itemize}
 """
-    
+        latex_content += f"    \\item \\textbf{{Similaridade Levenshtein:}} {row.get('Levenshtein Sim (%)', 'N/A')}\\%\n"
+        latex_content += f"    \\item \\textbf{{Similaridade Cosseno:}} {row.get('Cosseno Sim', 'N/A')}\n"
+        latex_content += f"    \\item \\textbf{{Custo (USD):}} \\${row.get('Custo (USD)', 'N/A'):.6f}\n"
+        latex_content += f"    \\item \\textbf{{Latência (s):}} {row.get('Latência (s)', 'N/A')}s\n"
+        latex_content += f"    \\item \\textbf{{LaTeX Válido:}} {row.get('LaTeX Válido', 'N/A')}\n"
+        latex_content += r"""\end{itemize}
+
+\subsection*{Dados Extraídos da ATA}
+"""
+        
+        table_df = parse_markdown_table(resultado)
+        if not table_df.empty:
+            latex_content += r"""\begin{longtable}{|p{1.8cm}|p{2cm}|p{1.8cm}|p{1.8cm}|c|p{3.2cm}|p{4.5cm}|}
+\hline
+\textbf{Data} & \textbf{Tipo} & \textbf{Regime} & \textbf{Ordem} & \textbf{Nº} & \textbf{Ponto de Pauta} & \textbf{Descrição do Ponto} \\ \hline
+\endhead
+"""
+            for _, r_data in table_df.iterrows():
+                row_vals = []
+                for val in r_data.values:
+                    row_vals.append(escape_latex(val))
+                while len(row_vals) < 7:
+                    row_vals.append("")
+                row_vals = row_vals[:7]
+                
+                latex_content += " & ".join(row_vals) + " \\\\ \\hline\n"
+                
+            latex_content += r"\end{longtable}"
+            latex_content += "\n\n"
+        else:
+            latex_content += r"""\begin{lstlisting}[language=Python]
+"""
+            latex_content += resultado
+            latex_content += r"""
+\end{lstlisting}
+"""
+            
+        latex_content += "\\newpage\n"
+        
     latex_content += r"""
 \end{document}
 """
@@ -113,8 +186,10 @@ def gerar_latex_responses(df):
 
 def gerar_excel_responses(df):
     wb = Workbook()
-    ws = wb.active
-    ws.title = "Respostas"
+    
+    # 1. Planilha de Resumo
+    ws_resumo = wb.active
+    ws_resumo.title = "Resumo Geral"
     
     header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
     header_font = Font(bold=True, color="FFFFFF", size=11)
@@ -125,43 +200,92 @@ def gerar_excel_responses(df):
         bottom=Side(style='thin')
     )
     
-    headers = ["Modelo", "Similaridade Levenshtein (%)", "Similaridade Cosseno", 
-               "Custo (USD)", "Latência (s)", "LaTeX Válido", "Resposta"]
+    resumo_headers = ["Modelo", "Similaridade Levenshtein (%)", "Similaridade Cosseno", 
+                      "Custo (USD)", "Latência (s)", "LaTeX Válido"]
     
-    for col_idx, header in enumerate(headers, 1):
-        cell = ws.cell(row=1, column=col_idx)
+    for col_idx, header in enumerate(resumo_headers, 1):
+        cell = ws_resumo.cell(row=1, column=col_idx)
         cell.value = header
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
-    
-    for row_idx, (_, row) in enumerate(df.iterrows(), 2):
-        ws.cell(row=row_idx, column=1).value = row['Modelo']
-        ws.cell(row=row_idx, column=2).value = row.get('Levenshtein Sim (%)', 'N/A')
-        ws.cell(row=row_idx, column=3).value = row.get('Cosseno Sim', 'N/A')
-        ws.cell(row=row_idx, column=4).value = row.get('Custo (USD)', 'N/A')
-        ws.cell(row=row_idx, column=5).value = row.get('Latencia (s)', 'N/A')
-        ws.cell(row=row_idx, column=6).value = row.get('LaTeX Valido', 'N/A')
-        ws.cell(row=row_idx, column=7).value = row.get('Resultado', 'N/A')
         
-        for col in range(1, 8):
-            cell = ws.cell(row=row_idx, column=col)
+    for row_idx, (_, row) in enumerate(df.iterrows(), 2):
+        ws_resumo.cell(row=row_idx, column=1).value = row['Modelo']
+        ws_resumo.cell(row=row_idx, column=2).value = row.get('Levenshtein Sim (%)', 'N/A')
+        ws_resumo.cell(row=row_idx, column=3).value = row.get('Cosseno Sim', 'N/A')
+        ws_resumo.cell(row=row_idx, column=4).value = row.get('Custo (USD)', 'N/A')
+        ws_resumo.cell(row=row_idx, column=5).value = row.get('Latência (s)', 'N/A')
+        ws_resumo.cell(row=row_idx, column=6).value = row.get('LaTeX Válido', 'N/A')
+        
+        for col in range(1, 7):
+            cell = ws_resumo.cell(row=row_idx, column=col)
             cell.border = border
             cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            
+    ws_resumo.column_dimensions['A'].width = 30
+    for col in ['B', 'C', 'D', 'E', 'F']:
+        ws_resumo.column_dimensions[col].width = 20
+        
+    # 2. Planilhas Individuais
+    data_header_fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
     
-    ws.column_dimensions['A'].width = 25
-    ws.column_dimensions['B'].width = 20
-    ws.column_dimensions['C'].width = 20
-    ws.column_dimensions['D'].width = 15
-    ws.column_dimensions['E'].width = 15
-    ws.column_dimensions['F'].width = 15
-    ws.column_dimensions['G'].width = 60
-    
-    ws.row_dimensions[1].height = 30
-    for row_idx in range(2, len(df) + 2):
-        ws.row_dimensions[row_idx].height = 50
-    
+    for _, row in df.iterrows():
+        modelo_name = row['Modelo']
+        resultado = row['Resultado']
+        
+        table_df = parse_markdown_table(resultado)
+        if not table_df.empty:
+            sheet_title = modelo_name.split("/")[-1][:30]
+            ws_modelo = wb.create_sheet(title=sheet_title)
+            
+            col_headers = [
+                "Data da reunião", 
+                "Tipo da reunião", 
+                "Ordinária/Extraordinária", 
+                "Ordem da reunião", 
+                "Número do ponto de pauta", 
+                "Ponto de pauta", 
+                "Descrição completa do ponto de pauta"
+            ]
+            
+            for col_idx, header in enumerate(col_headers, 1):
+                cell = ws_modelo.cell(row=1, column=col_idx)
+                cell.value = header
+                cell.fill = data_header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                cell.border = border
+                
+            for row_idx, (_, r_data) in enumerate(table_df.iterrows(), 2):
+                row_vals = list(r_data.values)
+                if len(row_vals) < 7:
+                    row_vals += [''] * (7 - len(row_vals))
+                else:
+                    row_vals = row_vals[:7]
+                    
+                for col_idx, val in enumerate(row_vals, 1):
+                    cell = ws_modelo.cell(row=row_idx, column=col_idx)
+                    cell.value = val
+                    cell.border = border
+                    if col_idx in [1, 5]:
+                        cell.alignment = Alignment(horizontal="center", vertical="center")
+                    else:
+                        cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            
+            ws_modelo.column_dimensions['A'].width = 15
+            ws_modelo.column_dimensions['B'].width = 25
+            ws_modelo.column_dimensions['C'].width = 25
+            ws_modelo.column_dimensions['D'].width = 20
+            ws_modelo.column_dimensions['E'].width = 15
+            ws_modelo.column_dimensions['F'].width = 40
+            ws_modelo.column_dimensions['G'].width = 65
+            
+            ws_modelo.row_dimensions[1].height = 25
+            for r in range(2, len(table_df) + 2):
+                ws_modelo.row_dimensions[r].height = 40
+
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
