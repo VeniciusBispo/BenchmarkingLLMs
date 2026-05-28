@@ -286,7 +286,16 @@ if st.session_state.get("start_benchmark", False):
                         })
                     else:
                         error_msg = response.get("error", "Erro desconhecido")
-                        st.error(f"Falha em {model}: {error_msg[:200]}")
+                        
+                        # Tratamento amigável para erros de indisponibilidade ou rate limit
+                        if any(term in error_msg.lower() for term in ["503", "serviceunavailableerror", "high demand", "overloaded", "temporary"]):
+                            friendly_msg = "Serviço temporariamente indisponível (limites/alta demanda). Tente novamente em alguns segundos."
+                        elif any(term in error_msg.lower() for term in ["429", "ratelimit", "too many requests"]):
+                            friendly_msg = "Limite de requisições atingido. Tente novamente em alguns segundos."
+                        else:
+                            friendly_msg = error_msg[:200]
+                            
+                        st.error(f"Falha em {model}: {friendly_msg}")
                         results.append({
                             "Modelo": model,
                             "Provedor": model.split("/")[0].upper(),
@@ -296,7 +305,7 @@ if st.session_state.get("start_benchmark", False):
                             "Latência (s)": round(elapsed, 2),
                             "LaTeX Válido": "N/A",
                             "Idêntico": "N/A",
-                            "Resultado": f"Falha na execução: {error_msg}",
+                            "Resultado": f"Falha na execução: {friendly_msg}",
                             "Status": "Falha"
                         })
                     
