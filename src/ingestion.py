@@ -1,5 +1,7 @@
-from docling.document_converter import DocumentConverter
 import os
+os.environ["DOCLING_ARTIFACTS_PATH"] = "/tmp/docling_models"
+
+from docling.document_converter import DocumentConverter
 from typing import Dict, Any
 
 from src.logger import logger
