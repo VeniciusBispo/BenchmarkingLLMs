@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 
 from src.config import EXPERIMENT_NAME
 from src.logger import logger
+from src.utils.env_manager import env_manager
 
 load_dotenv(override=True)
 
@@ -121,16 +122,16 @@ O texto da ata é:
             pure_model_name = model.split("/")[-1]
             kwargs["model"] = f"openai/{pure_model_name}"
             kwargs["api_base"] = "https://chat.maritaca.ai/api"
-            kwargs["api_key"] = os.getenv("MARITACA_API_KEY")
+            kwargs["api_key"] = env_manager.get("MARITACA_API_KEY")
 
         elif "groq" in model:
-            kwargs["api_key"] = os.getenv("GROQ_API_KEY")
+            kwargs["api_key"] = env_manager.get("GROQ_API_KEY")
 
         elif "gemini" in model:
-            kwargs["api_key"] = os.getenv("GEMINI_API_KEY")
+            kwargs["api_key"] = env_manager.get("GEMINI_API_KEY")
 
         elif "openai" in model:
-            kwargs["api_key"] = os.getenv("OPENAI_API_KEY")
+            kwargs["api_key"] = env_manager.get("OPENAI_API_KEY")
 
         print(f"[DEBUG] Chamando acompletion com model={kwargs['model']}")
         

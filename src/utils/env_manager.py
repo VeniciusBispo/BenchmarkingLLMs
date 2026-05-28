@@ -32,9 +32,17 @@ class EnvManager:
     def get(cls, key: str, default: Optional[str] = None) -> Optional[str]:
         """
         Obtém valor de variável de ambiente.
-
+        Verifica primeiro o st.session_state (seguro por sessão no Streamlit).
         Nunca expõe chaves sensíveis em logs.
         """
+        # Tenta ler do st.session_state para isolamento por sessão do usuário
+        try:
+            import streamlit as st
+            if key in st.session_state and st.session_state[key]:
+                return st.session_state[key]
+        except Exception:
+            pass
+
         value = os.getenv(key, default)
 
         if value and key in cls.SENSITIVE_KEYS:
@@ -48,10 +56,7 @@ class EnvManager:
     def set(cls, key: str, value: str) -> bool:
         """
         Salva variável de ambiente de forma segura.
-
-        - Valida o valor
-        - Salva em .env
-        - Atualiza session
+        Chaves sensíveis são salvas apenas na sessão do Streamlit.
         """
 
         if not key or not value:
@@ -62,18 +67,23 @@ class EnvManager:
             # Limpa valor
             clean_value = value.strip().replace('"', "").replace("'", "")
 
-            # Salva em memória
-            os.environ[key] = clean_value
-
-            # Salva em arquivo
-            set_key(str(cls.ENV_PATH), key, clean_value)
-
             if key in cls.SENSITIVE_KEYS:
-                logger.info(f"Updated sensitive key: {key}")
+                # Salva apenas no session_state do Streamlit (temporário e isolado por usuário)
+                try:
+                    import streamlit as st
+                    st.session_state[key] = clean_value
+                    logger.info(f"Saved sensitive key to session state: {key}")
+                    return True
+                except Exception as e:
+                    logger.error(f"Failed to save sensitive key to session state: {e}")
+                    # Fallback para os.environ em ambientes sem Streamlit (ex: CLI/Testes)
+                    os.environ[key] = clean_value
+                    return True
             else:
-                logger.info(f"Updated key: {key}={clean_value}")
-
-            return True
+                # Salva não-sensíveis em memória e no arquivo .env
+                os.environ[key] = clean_value
+                set_key(str(cls.ENV_PATH), key, clean_value)
+                return True
 
         except Exception as e:
             logger.error(f"Failed to set key {key}: {e}", exc_info=True)

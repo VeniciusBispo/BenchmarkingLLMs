@@ -31,7 +31,7 @@ def render_sidebar() -> str:
             log.debug("Dark mode toggled", extra={"dark_mode": dark_mode})
 
             st.subheader("🔑 API Keys", divider=True)
-            st.info("As chaves são salvas localmente em `.env`")
+            st.info("As chaves são salvas apenas na sessão temporária do seu navegador para sua proteção.")
 
             # Gemini
             with st.container(border=True):
@@ -39,7 +39,9 @@ def render_sidebar() -> str:
                     "[📚 Gemini (Grátis)](https://aistudio.google.com/app/apikey)"
                 )
                 gemini_key = st.text_input(
-                    "Chave Gemini", type="password", key="gemini"
+                    "Chave Gemini",
+                    type="password",
+                    value=env_manager.get("GEMINI_API_KEY") or "",
                 )
                 if gemini_key:
                     valid, msg = InputValidator.validate_api_key(gemini_key)
@@ -48,8 +50,7 @@ def render_sidebar() -> str:
                             st.success("✓ Configurada")
                             log.info("Gemini API key configured")
                         else:
-                            st.error("Erro ao salvar chave")
-                            log.error("Failed to save Gemini API key")
+                            st.error("Erro ao configurar chave")
                     else:
                         st.error(msg)
 
@@ -57,7 +58,9 @@ def render_sidebar() -> str:
             with st.container(border=True):
                 st.markdown("[📚 Groq (Grátis)](https://console.groq.com/keys)")
                 groq_key = st.text_input(
-                    "Chave Groq", type="password", key="groq"
+                    "Chave Groq",
+                    type="password",
+                    value=env_manager.get("GROQ_API_KEY") or "",
                 )
                 if groq_key:
                     valid, msg = InputValidator.validate_api_key(groq_key)
@@ -66,8 +69,45 @@ def render_sidebar() -> str:
                             st.success("✓ Configurada")
                             log.info("Groq API key configured")
                         else:
-                            st.error("Erro ao salvar chave")
-                            log.error("Failed to save Groq API key")
+                            st.error("Erro ao configurar chave")
+                    else:
+                        st.error(msg)
+
+            # OpenAI
+            with st.container(border=True):
+                st.markdown("[📚 OpenAI](https://platform.openai.com/api-keys)")
+                openai_key = st.text_input(
+                    "Chave OpenAI",
+                    type="password",
+                    value=env_manager.get("OPENAI_API_KEY") or "",
+                )
+                if openai_key:
+                    valid, msg = InputValidator.validate_api_key(openai_key)
+                    if valid:
+                        if env_manager.set("OPENAI_API_KEY", openai_key):
+                            st.success("✓ Configurada")
+                            log.info("OpenAI API key configured")
+                        else:
+                            st.error("Erro ao configurar chave")
+                    else:
+                        st.error(msg)
+
+            # Maritaca
+            with st.container(border=True):
+                st.markdown("[📚 Maritaca](https://chat.maritaca.ai/)")
+                maritaca_key = st.text_input(
+                    "Chave Maritaca",
+                    type="password",
+                    value=env_manager.get("MARITACA_API_KEY") or "",
+                )
+                if maritaca_key:
+                    valid, msg = InputValidator.validate_api_key(maritaca_key)
+                    if valid:
+                        if env_manager.set("MARITACA_API_KEY", maritaca_key):
+                            st.success("✓ Configurada")
+                            log.info("Maritaca API key configured")
+                        else:
+                            st.error("Erro ao configurar chave")
                     else:
                         st.error(msg)
 
