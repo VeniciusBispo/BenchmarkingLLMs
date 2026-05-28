@@ -471,11 +471,13 @@ if st.session_state.get("start_benchmark", False):
                         else:
                             error_msg = response.get("error", "Erro desconhecido")
                             
-                            # Tratamento amigável para erros de indisponibilidade ou rate limit
+                            # Tratamento amigável para erros de indisponibilidade, rate limit ou timeout
                             if any(term in error_msg.lower() for term in ["503", "serviceunavailableerror", "high demand", "overloaded", "temporary"]):
                                 friendly_msg = "Serviço temporariamente indisponível (limites/alta demanda). Tente novamente em alguns segundos."
                             elif any(term in error_msg.lower() for term in ["429", "ratelimit", "too many requests"]):
                                 friendly_msg = "Limite de requisições atingido. Tente novamente em alguns segundos."
+                            elif "timeout" in error_msg.lower():
+                                friendly_msg = "Tempo limite excedido. A API demorou muito para responder."
                             else:
                                 friendly_msg = error_msg[:200]
                                 

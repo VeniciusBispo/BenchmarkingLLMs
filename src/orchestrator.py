@@ -34,6 +34,8 @@ class LLMOrchestrator:
                 mlflow.log_param("model", model)
                 mlflow.log_param("temperature", temperature)
                 
+                if "timeout" not in kwargs:
+                    kwargs["timeout"] = 45.0
                 response = await acompletion(**kwargs)
                 
                 end_time = time.perf_counter()
