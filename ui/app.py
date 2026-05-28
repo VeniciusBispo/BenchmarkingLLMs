@@ -358,24 +358,48 @@ def normalize_col_name(col: str) -> str:
 
 
 def find_target_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Filtra e renomeia colunas do DataFrame para as 3 colunas-alvo."""
+    """Filtra e renomeia colunas do DataFrame para as 3 colunas-alvo.
+    
+    Usa matching em duas passadas para evitar ambiguidade:
+    1. Match exato (normalizado) — prioridade máxima
+    2. Match por substring do mais específico ao menos específico,
+       rastreando colunas já usadas para evitar duplicação.
+    """
     norm_map = {normalize_col_name(c): c for c in df.columns}
     
-    target_norm = [
+    # Ordenados do mais específico (mais longo) ao menos específico
+    # para que "descricao completa do ponto de pauta" seja mapeado antes de "ponto de pauta"
+    target_norm_specific_first = [
+        ("descricao completa do ponto de pauta", TARGET_COLUMNS[2]),
         ("numero do ponto de pauta", TARGET_COLUMNS[0]),
         ("ponto de pauta", TARGET_COLUMNS[1]),
-        ("descricao completa do ponto de pauta", TARGET_COLUMNS[2]),
     ]
     
     matched = {}
-    for norm_key, display_name in target_norm:
+    used_cols = set()
+    
+    # Passada 1: match exato (normalizado)
+    for norm_key, display_name in target_norm_specific_first:
         for col_norm, col_orig in norm_map.items():
+            if col_norm == norm_key and col_orig not in used_cols:
+                matched[display_name] = col_orig
+                used_cols.add(col_orig)
+                break
+    
+    # Passada 2: match por substring (do mais específico ao menos)
+    for norm_key, display_name in target_norm_specific_first:
+        if display_name in matched:
+            continue
+        for col_norm, col_orig in norm_map.items():
+            if col_orig in used_cols:
+                continue
             if norm_key in col_norm or col_norm in norm_key:
                 matched[display_name] = col_orig
+                used_cols.add(col_orig)
                 break
     
     if len(matched) < 3:
-        # Fallback: se tem >= 5 colunas, pegar as 3 últimas (posições 5, 6, 7 da tabela padrão)
+        # Fallback: se tem >= 7 colunas, pegar as posições 5, 6, 7 (índices 4, 5, 6)
         if len(df.columns) >= 7:
             selected = df.iloc[:, [4, 5, 6]].copy()
             selected.columns = TARGET_COLUMNS
