@@ -19,7 +19,7 @@ Este projeto permite benchmarking automatizado de diferentes modelos de LLM (Lar
 - ⚡ **Métricas de Performance** - Latência, similaridade (Levenshtein + Cosseno)
 - 📄 **Validação LaTeX** - Verifique integridade do código gerado
 - 📥 **Exportação Múltipla** - CSV, JSON, Excel, LaTeX
-- 🔐 **Segurança** - Validação de inputs e gerenciamento seguro de API keys
+- 🔐 **Segurança** - Validação de inputs e isolamento de chaves de API em sessão temporária do navegador
 - 📝 **Logging Estruturado** - Rastreamento completo em JSON
 - 🧪 **Suite de Testes** - Cobertura de 80%+ do código
 
@@ -182,11 +182,11 @@ Logs estruturados em JSON em `logs/benchmarking.log`:
 
 ## 🔐 Segurança
 
-- ✅ Validação rigorosa de inputs
-- ✅ API keys salvam em `.env` (ignorado no git)
-- ✅ Logging seguro (nunca expõe chaves)
-- ✅ Type hints para detecção de bugs
-- ✅ Exceções customizadas
+- ✅ Validação rigorosa de arquivos PDF e gabaritos
+- ✅ Chaves de API salvas temporariamente na sessão isolada do navegador (`st.session_state`), sem persistência física no servidor em arquivo `.env` ou em memória global (`os.environ`), garantindo 100% de privacidade para cada usuário
+- ✅ Logging estruturado e seguro (as chaves de API nunca são expostas nos logs)
+- ✅ Type hints e tipagem estática para robustez do código
+- ✅ Tratamento de exceções customizadas para falhas controladas
 
 ## 🤝 Contribuindo
 
