@@ -1,6 +1,5 @@
 import os
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
-os.environ["DOCLING_ARTIFACTS_PATH"] = "/tmp/docling_models"
 
 """
 Aplicação principal - LLM Benchmarking Pro

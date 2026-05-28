@@ -1,17 +1,26 @@
 import os
-os.environ["DOCLING_ARTIFACTS_PATH"] = "/tmp/docling_models"
-
-from docling.document_converter import DocumentConverter
 from typing import Dict, Any
+
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import DocumentConverter, PdfFormatOption
 
 from src.logger import logger
 
 
 class DocumentIngestor:
     def __init__(self):
-        self.converter = DocumentConverter()
+        # Desabilita OCR para evitar download de modelos pesados e erros de permissão no Streamlit Cloud
+        pipeline_options = PdfPipelineOptions()
+        pipeline_options.do_ocr = False
+
+        self.converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+            }
+        )
         self.log = logger.getChild("DocumentIngestor")
-        self.log.info("DocumentIngestor initialized")
+        self.log.info("DocumentIngestor initialized with OCR disabled")
 
     def extract_text(self, file_path: str) -> str:
         if not os.path.exists(file_path):
@@ -33,5 +42,6 @@ class DocumentIngestor:
         }
         self.log.debug(f"ATA processed successfully", extra={"content_length": len(markdown_content)})
         return result
+
 
 ingestor = DocumentIngestor()
