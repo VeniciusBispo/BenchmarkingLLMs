@@ -26,7 +26,7 @@ def render_sidebar() -> str:
         with st.expander("⚙️ Configuração", expanded=True):
             col_theme, col_info = st.columns([3, 1])
             with col_theme:
-                dark_mode = st.toggle("🌓 Modo Escuro", value=True)
+                dark_mode = st.toggle("🌓 Modo Escuro", value=True, key="sidebar_dark_mode")
             st.session_state.dark_mode = dark_mode
             log.debug("Dark mode toggled", extra={"dark_mode": dark_mode})
 
@@ -42,6 +42,7 @@ def render_sidebar() -> str:
                     "Chave Gemini",
                     type="password",
                     value=env_manager.get("GEMINI_API_KEY") or "",
+                    key="sidebar_gemini_key",
                 )
                 if gemini_key:
                     valid, msg = InputValidator.validate_api_key(gemini_key)
@@ -61,6 +62,7 @@ def render_sidebar() -> str:
                     "Chave Groq",
                     type="password",
                     value=env_manager.get("GROQ_API_KEY") or "",
+                    key="sidebar_groq_key",
                 )
                 if groq_key:
                     valid, msg = InputValidator.validate_api_key(groq_key)
@@ -80,6 +82,7 @@ def render_sidebar() -> str:
                     "Chave OpenAI",
                     type="password",
                     value=env_manager.get("OPENAI_API_KEY") or "",
+                    key="sidebar_openai_key",
                 )
                 if openai_key:
                     valid, msg = InputValidator.validate_api_key(openai_key)
@@ -99,6 +102,7 @@ def render_sidebar() -> str:
                     "Chave Maritaca",
                     type="password",
                     value=env_manager.get("MARITACA_API_KEY") or "",
+                    key="sidebar_maritaca_key",
                 )
                 if maritaca_key:
                     valid, msg = InputValidator.validate_api_key(maritaca_key)
@@ -125,6 +129,7 @@ def render_sidebar() -> str:
                 available_models,
                 default=available_models[:3],
                 help="Selecione pelo menos 1 modelo",
+                key="sidebar_selected_models",
             )
 
             if selected_models:
@@ -138,7 +143,8 @@ def render_sidebar() -> str:
 
             st.subheader("Arquivo & Gabarito")
             uploaded_pdf = st.file_uploader(
-                "📄 Upload da ATA (PDF)", type="pdf", help="Máximo 10MB"
+                "📄 Upload da ATA (PDF)", type="pdf", help="Máximo 10MB",
+                key="sidebar_uploaded_pdf"
             )
 
             gabarito_text = st.text_area(
@@ -146,6 +152,7 @@ def render_sidebar() -> str:
                 height=120,
                 placeholder="Cole aqui o texto esperado...",
                 help="Mínimo 10 caracteres",
+                key="sidebar_gabarito_text"
             )
 
         st.divider()
@@ -182,6 +189,9 @@ def render_sidebar() -> str:
                 "gabarito": gabarito_text,
                 "models": selected_models,
             }
+            # Limpa resultados anteriores para forçar uma nova execução limpa
+            if "benchmark_results" in st.session_state:
+                del st.session_state["benchmark_results"]
             log.info(
                 "Benchmark started",
                 extra={

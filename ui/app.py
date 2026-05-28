@@ -303,6 +303,48 @@ def gerar_excel_responses(df):
     return output.getvalue()
 
 
+@st.fragment
+def render_csv_json_download(df):
+    col_csv, col_json = st.columns(2)
+    with col_csv:
+        st.download_button(
+            "Exportar CSV",
+            df.to_csv(index=False),
+            "benchmark_resultados.csv",
+            "text/csv",
+            use_container_width=False
+        )
+    with col_json:
+        st.download_button(
+            "Exportar JSON",
+            df.to_json(orient="records", indent=2),
+            "benchmark_resultados.json",
+            "application/json",
+            use_container_width=False
+        )
+
+
+@st.fragment
+def render_latex_excel_download(df_ok):
+    col_latex, col_excel = st.columns(2)
+    with col_latex:
+        latex_content = gerar_latex_responses(df_ok)
+        st.download_button(
+            label="📄 Exportar LaTeX",
+            data=latex_content,
+            file_name="respostas_llms.tex",
+            mime="text/plain"
+        )
+    with col_excel:
+        excel_data = gerar_excel_responses(df_ok)
+        st.download_button(
+            label="📊 Exportar Excel",
+            data=excel_data,
+            file_name="respostas_llms.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+
 # CSS customizado
 def inject_custom_css(dark_mode: bool = True):
     """Injeta CSS customizado para tema"""
@@ -648,34 +690,13 @@ if st.session_state.get("start_benchmark", False):
                 st.subheader("Resultados Completos")
                 st.dataframe(df, use_container_width=True, height=400)
                 
-                col_csv, col_json = st.columns(2)
-                with col_csv:
-                    st.download_button("Exportar CSV", df.to_csv(index=False),
-                                       "benchmark_resultados.csv", "text/csv", use_container_width=False)
-                with col_json:
-                    st.download_button("Exportar JSON", df.to_json(orient="records", indent=2),
-                                       "benchmark_resultados.json", "application/json", use_container_width=False)
+                render_csv_json_download(df)
             
             with tab_llm_outputs:
                 st.subheader("Conteúdo Gerado pelos Modelos")
                 if not df_ok.empty:
-                    col_latex, col_excel = st.columns(2)
-                    with col_latex:
-                        latex_content = gerar_latex_responses(df_ok)
-                        st.download_button(
-                            label="📄 Exportar LaTeX",
-                            data=latex_content,
-                            file_name="respostas_llms.tex",
-                            mime="text/plain"
-                        )
-                    with col_excel:
-                        excel_data = gerar_excel_responses(df_ok)
-                        st.download_button(
-                            label="📊 Exportar Excel",
-                            data=excel_data,
-                            file_name="respostas_llms.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                        )
+                    render_latex_excel_download(df_ok)
+
                     
                     st.markdown("---")
                     
