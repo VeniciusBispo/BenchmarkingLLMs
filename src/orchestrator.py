@@ -3,12 +3,13 @@ import asyncio
 import os
 from typing import Any, Dict, List
 import mlflow
-from litellm import acompletion, completion_cost
+from litellm import completion_cost
 from dotenv import load_dotenv
 
 from src.config import EXPERIMENT_NAME
 from src.logger import logger
 from src.utils.env_manager import env_manager
+from src.services.resilience import resilient_client
 
 load_dotenv(override=True)
 
@@ -36,7 +37,9 @@ class LLMOrchestrator:
                 
                 if "timeout" not in kwargs:
                     kwargs["timeout"] = 120.0
-                response = await acompletion(**kwargs)
+                
+                # Use o cliente resiliente que cuida de retries, rate limits e fallbacks
+                response = await resilient_client.call_with_resilience(**kwargs)
                 
                 end_time = time.perf_counter()
                 latency = end_time - start_time
@@ -120,22 +123,7 @@ O texto da ata é:
         
         kwargs = {"model": model, "messages": messages, "temperature": 0.0}
 
-        if "maritaca" in model:
-            pure_model_name = model.split("/")[-1]
-            kwargs["model"] = f"openai/{pure_model_name}"
-            kwargs["api_base"] = "https://chat.maritaca.ai/api"
-            kwargs["api_key"] = env_manager.get("MARITACA_API_KEY")
-
-        elif "groq" in model:
-            kwargs["api_key"] = env_manager.get("GROQ_API_KEY")
-
-        elif "gemini" in model:
-            kwargs["api_key"] = env_manager.get("GEMINI_API_KEY")
-
-        elif "openai" in model:
-            kwargs["api_key"] = env_manager.get("OPENAI_API_KEY")
-
-        print(f"[DEBUG] Chamando acompletion com model={kwargs['model']}")
+        print(f"[DEBUG] Chamando call_llm com resiliência para model={model}")
         
         return await self.call_llm(**kwargs)
 
