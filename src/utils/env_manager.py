@@ -72,7 +72,9 @@ class EnvManager:
                 try:
                     import streamlit as st
                     st.session_state[key] = clean_value
-                    logger.info(f"Saved sensitive key to session state: {key}")
+                    # Salva também no os.environ para threads async que perdem o contexto do st.session_state
+                    os.environ[key] = clean_value
+                    logger.info(f"Saved sensitive key to session state and os.environ: {key}")
                     return True
                 except Exception as e:
                     logger.error(f"Failed to save sensitive key to session state: {e}")
