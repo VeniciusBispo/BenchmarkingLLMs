@@ -26,6 +26,9 @@ class LLMOrchestrator:
     async def call_llm(self, **kwargs) -> Dict[str, Any]:
         model = kwargs.get("model", "unknown")
         temperature = kwargs.get("temperature", 0.0)
+        # Fallback entre modelos diferentes pode mascarar o resultado do modelo
+        # selecionado no benchmark. O servidor passa allow_fallback=False.
+        allow_fallback = bool(kwargs.pop("allow_fallback", True))
         
         self.log.debug("LLM call initiated", extra={"model": model, "temperature": temperature})
         start_time = time.perf_counter()
@@ -39,7 +42,10 @@ class LLMOrchestrator:
                     kwargs["timeout"] = 120.0
                 
                 # Use o cliente resiliente que cuida de retries, rate limits e fallbacks
-                response = await resilient_client.call_with_resilience(**kwargs)
+                response = await resilient_client.call_with_resilience(
+                    allow_fallback=allow_fallback,
+                    **kwargs
+                )
                 
                 end_time = time.perf_counter()
                 latency = end_time - start_time
@@ -93,7 +99,12 @@ class LLMOrchestrator:
                 samples.append(res["content"])
         return samples
 
-    async def processar_ata(self, texto_ata: str, model: str) -> Dict[str, Any]:
+    async def processar_ata(
+        self,
+        texto_ata: str,
+        model: str,
+        allow_fallback: bool = False
+    ) -> Dict[str, Any]:
         system_prompt = (
             "Voce e um assistente especializado em extrair informacoes de atas departamentais. "
             "Sua tarefa e ler o texto fornecido e extrair os pontos de pauta organizados em uma tabela."
@@ -121,7 +132,12 @@ O texto da ata é:
             {"role": "user", "content": user_content}
         ]
         
-        kwargs = {"model": model, "messages": messages, "temperature": 0.0}
+        kwargs = {
+            "model": model,
+            "messages": messages,
+            "temperature": 0.0,
+            "allow_fallback": allow_fallback
+        }
 
         print(f"[DEBUG] Chamando call_llm com resiliência para model={model}")
         

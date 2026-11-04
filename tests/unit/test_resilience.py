@@ -64,6 +64,87 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
         # Check that the 6th call was with model1
         self.assertEqual(mock_acompletion.call_args_list[-1][1]["model"], "model1")
 
+    @patch("src.services.resilience.env_manager.get", return_value="test-key")
+    @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
+    async def test_invalid_api_key_fails_fast(self, mock_acompletion, mock_get):
+        """Chave inválida não deve ser repetida 5 vezes com backoff."""
+        mock_acompletion.side_effect = litellm.BadRequestError(
+            message="Invalid API Key", llm_provider="groq", model="groq/original_model"
+        )
+
+        with self.assertRaises(litellm.BadRequestError):
+            await self.client.call_with_resilience(
+                model="groq/original_model",
+                messages=[],
+                allow_fallback=False
+            )
+
+        self.assertEqual(mock_acompletion.call_count, 1)
+
+    @patch("src.services.resilience.env_manager.get", return_value="test-key")
+    @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
+    async def test_auth_error_does_not_fall_back(self, mock_acompletion, mock_get):
+        """Erro de autenticação no modelo principal deve falhar imediatamente."""
+        mock_acompletion.side_effect = litellm.AuthenticationError(
+            message="Invalid key", llm_provider="groq", model="groq/original_model"
+        )
+
+        with self.assertRaises(litellm.AuthenticationError):
+            await self.client.call_with_resilience(
+                model="groq/original_model",
+                messages=[],
+                allow_fallback=True
+            )
+
+        self.assertEqual(mock_acompletion.call_count, 1)
+
+    @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
+    async def test_missing_primary_key_fails_fast(self, mock_acompletion):
+        """Modelo principal sem chave deve falhar antes de chamar a API."""
+        with patch("src.services.resilience.env_manager.get", return_value=None):
+            with self.assertRaises(litellm.AuthenticationError):
+                await self.client.call_with_resilience(
+                    model="groq/original_model",
+                    messages=[]
+                )
+
+        mock_acompletion.assert_not_called()
+
+    @patch("asyncio.sleep", new_callable=AsyncMock)
+    @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
+    async def test_skips_unconfigured_fallback(self, mock_acompletion, mock_sleep):
+        """Fallbacks sem chave configurada não devem ser chamados."""
+        self.client.fallback_chain = ["gemini/gemini-2.5-pro", "groq/model2"]
+        self.client.BACKOFF_STEPS = [0.01, 0.01]
+
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock()]
+        mock_response.choices[0].message.content = "Fallback Success"
+        mock_response.choices[0].finish_reason = "stop"
+
+        mock_acompletion.side_effect = [
+            litellm.Timeout(message="Timeout", llm_provider="groq", model="groq/original_model"),
+            litellm.Timeout(message="Timeout", llm_provider="groq", model="groq/original_model"),
+            mock_response,
+        ]
+
+        def fake_get(key, default=None):
+            if key == "GEMINI_API_KEY":
+                return None
+            return "test-key"
+
+        with patch("src.services.resilience.env_manager.get", side_effect=fake_get):
+            response = await self.client.call_with_resilience(
+                model="groq/original_model",
+                messages=[]
+            )
+
+        self.assertEqual(response.choices[0].message.content, "Fallback Success")
+
+        models_called = [call[1]["model"] for call in mock_acompletion.call_args_list]
+        self.assertNotIn("gemini/gemini-2.5-pro", models_called)
+        self.assertEqual(models_called[-1], "groq/model2")
+
     @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
     async def test_json_validation_fix(self, mock_acompletion):
         # Test simple JSON fix

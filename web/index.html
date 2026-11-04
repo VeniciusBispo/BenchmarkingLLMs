@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>LLM Benchmarking Pro 🚀</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: #0f172a; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col custom-scroll">
+
+  <!-- Top Navigation -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50 px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center text-white text-xl shadow-lg shadow-indigo-500/20">
+        🚀
+      </div>
+      <div>
+        <h1 class="text-xl font-bold bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+          LLM Benchmarking Pro
+        </h1>
+        <p class="text-xs text-slate-400">Sistema de Extração e Avaliação de ATAs com LLMs</p>
+      </div>
+    </div>
+    <div class="flex items-center space-x-4">
+      <button onclick="toggleModal('modal-keys')" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-medium border border-slate-700 transition flex items-center gap-2">
+        <i class="fa-solid fa-key text-amber-400"></i>
+        <span>Configurar APIs</span>
+        <span id="badge-api-count" class="px-1.5 py-0.5 rounded text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">...</span>
+      </button>
+      <div class="flex items-center gap-2 text-xs px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        FastAPI Online
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+    
+    <!-- Left Column: Controls (4 cols) -->
+    <div class="lg:col-span-4 space-y-6">
+      
+      <!-- Card: Upload & Setup -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-4">
+          <i class="fa-solid fa-sliders text-indigo-400"></i>
+          Setup de Execução
+        </h2>
+
+        <!-- PDF Upload -->
+        <div class="mb-5">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            1. Documento da ATA (PDF)
+          </label>
+          <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500/60 rounded-xl p-4 text-center cursor-pointer transition bg-slate-950/40 relative">
+            <input type="file" id="pdf-input" accept="application/pdf" multiple class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" onchange="handleFileSelected(event)" />
+            <div id="upload-prompt" class="space-y-1">
+              <i class="fa-solid fa-cloud-arrow-up text-2xl text-slate-400"></i>
+              <p class="text-sm font-medium text-slate-300">Selecione um ou mais PDFs</p>
+              <p class="text-xs text-slate-500">Máximo 10MB por arquivo</p>
+            </div>
+            <div id="upload-info" class="hidden text-left bg-slate-800/80 p-2.5 rounded-lg border border-slate-700 flex items-center justify-between">
+              <div class="flex items-center space-x-2 truncate">
+                <i class="fa-solid fa-file-pdf text-red-400 text-lg"></i>
+                <span id="file-name" class="text-xs font-medium text-slate-200 truncate"></span>
+              </div>
+              <button onclick="clearFile(event)" class="text-slate-400 hover:text-red-400 text-xs p-1">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-5">
+          <label for="ocr-engine" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            2. Motor de OCR
+          </label>
+          <select id="ocr-engine" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500">
+            <option value="paddle" selected>PaddleOCR (fallback automático para Tesseract)</option>
+            <option value="tesseract">Tesseract</option>
+          </select>
+        </div>
+
+        <!-- Gabaritos (one for each PDF) -->
+        <div class="mb-5">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            3. Gabarito de cada PDF
+          </label>
+          <div id="gabaritos-container" class="space-y-3">
+            <p class="text-xs text-slate-500">Selecione PDFs para informar os gabaritos correspondentes.</p>
+          </div>
+        </div>
+
+        <!-- Model Selection -->
+        <div class="mb-6">
+          <div class="flex justify-between items-center mb-2">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+              4. Modelos de IA
+            </label>
+            <button onclick="selectAllModels(true)" class="text-xs text-indigo-400 hover:underline">Selecionar todos</button>
+          </div>
+          <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800" id="models-container">
+            <!-- Dynamically populated or default options -->
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="groq/openai/gpt-oss-120b" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">groq/openai/gpt-oss-120b</span>
+            </label>
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="groq/qwen/qwen3.8-27b" checked class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">groq/qwen/qwen3.8-27b</span>
+            </label>
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="gemini/gemini-2.5-flash" checked class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">gemini/gemini-2.5-flash</span>
+            </label>
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="gemini/gemini-3.5-flash-lite" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">gemini/gemini-3.5-flash-lite</span>
+            </label>
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="openai/gpt-4o-mini" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">openai/gpt-4o-mini</span>
+            </label>
+            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
+              <input type="checkbox" name="model" value="maritaca/sabia-3" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
+              <span class="truncate">maritaca/sabia-3</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Start Button -->
+        <button id="btn-run" onclick="startBenchmark()" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white font-semibold shadow-lg shadow-indigo-500/25 transition transform active:scale-[0.99] flex items-center justify-center gap-2">
+          <i class="fa-solid fa-play"></i>
+          <span>Iniciar Benchmarking</span>
+        </button>
+
+      </div>
+
+      <!-- Quick Info Box -->
+      <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-xs text-slate-400 space-y-2.5">
+        <div class="flex items-center gap-2 text-slate-200 font-semibold">
+          <i class="fa-solid fa-circle-info text-cyan-400"></i>
+          <span>Métricas Calculadas</span>
+        </div>
+        <p>• <strong>Levenshtein:</strong> Similaridade estrutural e de caracteres (0-100%).</p>
+        <p>• <strong>Cosseno:</strong> Proximidade semântica por vetor TF-IDF (0-1.0).</p>
+        <p>• <strong>LaTeX:</strong> Análise sintática e compilação de ATA.</p>
+        <p>• <strong>Custo e Latência:</strong> Tracking de tempo e preço por requisição.</p>
+      </div>
+
+    </div>
+
+    <!-- Right Column: Results & Analytics (8 cols) -->
+    <div class="lg:col-span-8 space-y-6">
+
+      <!-- Status / Progress Card (Hidden by default) -->
+      <div id="progress-card" class="hidden bg-slate-900 border border-indigo-500/30 rounded-2xl p-6 shadow-xl space-y-3">
+        <div class="flex justify-between items-center gap-3">
+          <span id="progress-status" class="text-sm font-semibold text-indigo-300 flex items-center gap-2">
+            <i class="fa-solid fa-spinner fa-spin"></i> Processando...
+          </span>
+          <div class="flex items-center gap-3">
+            <span id="progress-elapsed" class="text-xs font-mono text-slate-500">0s</span>
+            <span id="progress-percent" class="text-xs font-mono text-slate-400">0%</span>
+            <button id="btn-cancel" onclick="cancelBenchmark()" class="hidden px-2.5 py-1 rounded-lg bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 text-xs font-medium transition">
+              <i class="fa-solid fa-stop mr-1"></i>Cancelar
+            </button>
+          </div>
+        </div>
+        <div class="w-full bg-slate-950 rounded-full h-2.5 overflow-hidden">
+          <div id="progress-bar" class="bg-gradient-to-r from-indigo-500 to-cyan-400 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p id="progress-detail" class="text-xs text-slate-400">Iniciando pipeline de benchmarking...</p>
+      </div>
+
+      <!-- Empty State (Shown before first run) -->
+      <div id="empty-state" class="bg-slate-900/40 border border-dashed border-slate-800 rounded-3xl p-12 text-center space-y-4">
+        <div class="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-3xl flex items-center justify-center mx-auto">
+          <i class="fa-solid fa-chart-simple"></i>
+        </div>
+        <div class="max-w-md mx-auto">
+          <h3 class="text-lg font-semibold text-slate-200">Pronto para iniciar o Benchmark</h3>
+          <p class="text-sm text-slate-400 mt-1">
+            Faça upload de uma ATA em PDF no menu ao lado, insira o gabarito de comparação e clique em "Iniciar Benchmarking".
+          </p>
+        </div>
+      </div>
+
+      <!-- Results Area (Hidden until data ready) -->
+      <div id="results-area" class="hidden space-y-6">
+
+        <!-- Top Summary Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl">
+            <p class="text-xs text-slate-400 font-medium">Modelos Testados</p>
+            <h4 id="summary-total" class="text-2xl font-bold text-white mt-1">-</h4>
+            <p class="text-xs text-emerald-400 mt-0.5">Sucesso na extração</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl">
+            <p class="text-xs text-slate-400 font-medium">Melhor Precisão</p>
+            <h4 id="summary-accuracy" class="text-2xl font-bold text-indigo-400 mt-1">-</h4>
+            <p id="summary-best-model" class="text-xs text-slate-400 truncate mt-0.5">-</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl">
+            <p class="text-xs text-slate-400 font-medium">Mais Econômico</p>
+            <h4 id="summary-cost" class="text-2xl font-bold text-emerald-400 mt-1">-</h4>
+            <p id="summary-cheap-model" class="text-xs text-slate-400 truncate mt-0.5">-</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl">
+            <p class="text-xs text-slate-400 font-medium">Mais Rápido</p>
+            <h4 id="summary-latency" class="text-2xl font-bold text-amber-400 mt-1">-</h4>
+            <p id="summary-fast-model" class="text-xs text-slate-400 truncate mt-0.5">-</p>
+          </div>
+        </div>
+
+        <!-- Export Toolbar -->
+        <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Exportar Resultados:
+          </span>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="downloadExport('excel')" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 text-xs font-medium flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-file-excel"></i> Excel (.xlsx)
+            </button>
+            <button onclick="downloadExport('csv')" class="px-3 py-1.5 rounded-lg bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30 text-xs font-medium flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-file-csv"></i> CSV
+            </button>
+            <button onclick="downloadExport('latex')" class="px-3 py-1.5 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 hover:bg-purple-600/30 text-xs font-medium flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-file-lines"></i> LaTeX (.tex)
+            </button>
+            <button onclick="downloadExport('json')" class="px-3 py-1.5 rounded-lg bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-600/30 text-xs font-medium flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-code"></i> JSON
+            </button>
+          </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="flex border-b border-slate-800 space-x-6 text-sm font-medium">
+          <button onclick="switchTab('cards')" id="tab-btn-cards" class="pb-3 border-b-2 border-indigo-500 text-indigo-400 transition">
+            Cards
+          </button>
+          <button onclick="switchTab('charts')" id="tab-btn-charts" class="pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+            Gráficos
+          </button>
+          <button onclick="switchTab('table')" id="tab-btn-table" class="pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+            Tabela
+          </button>
+          <button onclick="switchTab('outputs')" id="tab-btn-outputs" class="pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+            Respostas das LLMs
+          </button>
+        </div>
+
+        <!-- Tab Content: Cards -->
+        <div id="tab-cards" class="space-y-4">
+          <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+        <!-- Tab Content: Charts -->
+        <div id="tab-charts" class="hidden space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+              <h4 class="text-sm font-semibold text-slate-200 mb-4">Similaridade Levenshtein (%)</h4>
+              <canvas id="chart-levenshtein" height="220"></canvas>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+              <h4 class="text-sm font-semibold text-slate-200 mb-4">Similaridade Cosseno</h4>
+              <canvas id="chart-cosine" height="220"></canvas>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+              <h4 class="text-sm font-semibold text-slate-200 mb-4">Latência (segundos)</h4>
+              <canvas id="chart-latency" height="220"></canvas>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+              <h4 class="text-sm font-semibold text-slate-200 mb-4">Custo por Requisição (USD)</h4>
+              <canvas id="chart-cost" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Content: Table -->
+        <div id="tab-table" class="hidden bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-3 px-4">Arquivo</th>
+                  <th class="py-3 px-4">Modelo</th>
+                  <th class="py-3 px-4">Levenshtein (%)</th>
+                  <th class="py-3 px-4">Cosseno</th>
+                  <th class="py-3 px-4">Custo (USD)</th>
+                  <th class="py-3 px-4">Latência (s)</th>
+                  <th class="py-3 px-4">LaTeX Válido</th>
+                  <th class="py-3 px-4">Status</th>
+                </tr>
+              </thead>
+              <tbody id="table-body" class="divide-y divide-slate-800 text-slate-300">
+                <!-- Populated via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab Content: LLM Outputs -->
+        <div id="tab-outputs" class="hidden space-y-4">
+          <div id="outputs-container" class="space-y-4">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Modal API Keys -->
+  <div id="modal-keys" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-key text-amber-400"></i>
+          Configuração de API Keys
+        </h3>
+        <button onclick="toggleModal('modal-keys')" class="text-slate-400 hover:text-white">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400">
+        As chaves são salvas no arquivo <code>.env</code> local da aplicação e utilizadas para chamar os modelos via LiteLLM.
+      </p>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">
+            Google Gemini API Key
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-indigo-400 font-normal hover:underline ml-1">(obter grátis)</a>
+          </label>
+          <input type="password" id="key-gemini" placeholder="AIzaSy..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">
+            Groq API Key
+            <a href="https://console.groq.com/keys" target="_blank" class="text-indigo-400 font-normal hover:underline ml-1">(obter grátis)</a>
+          </label>
+          <input type="password" id="key-groq" placeholder="gsk_..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">
+            OpenAI API Key
+            <a href="https://platform.openai.com/api-keys" target="_blank" class="text-indigo-400 font-normal hover:underline ml-1">(opcional)</a>
+          </label>
+          <input type="password" id="key-openai" placeholder="sk-..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">
+            Maritaca API Key
+            <a href="https://chat.maritaca.ai/" target="_blank" class="text-indigo-400 font-normal hover:underline ml-1">(opcional)</a>
+          </label>
+          <input type="password" id="key-maritaca" placeholder="Chave Maritaca AI..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+      </div>
+
+      <div id="key-test-results" class="hidden text-xs space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-xl p-3"></div>
+
+      <div class="flex justify-end gap-3 pt-3 border-t border-slate-800">
+        <button id="btn-test-keys" onclick="testApiKeys()" class="mr-auto px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition border border-slate-700">
+          <i class="fa-solid fa-plug-circle-check mr-1"></i> Testar chaves
+        </button>
+        <button onclick="toggleModal('modal-keys')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-400 hover:text-white transition">
+          Cancelar
+        </button>
+        <button onclick="saveApiKeys()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition">
+          Salvar Chaves
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentResults = [];
+    let charts = {};
+    let currentJobId = null;
+    let progressTimer = null;
+    let progressStartedAt = 0;
+
+    // Initial Load
+    document.addEventListener("DOMContentLoaded", () => {
+      loadConfig();
+      resumeActiveBenchmark();
+    });
+
+    async function loadConfig() {
+      try {
+        const res = await fetch("/api/config");
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById("badge-api-count").innerText = `${data.configured_count}/4`;
+          if (data.keys) {
+            if (data.keys.GEMINI_API_KEY) document.getElementById("key-gemini").value = data.keys.GEMINI_API_KEY;
+            if (data.keys.GROQ_API_KEY) document.getElementById("key-groq").value = data.keys.GROQ_API_KEY;
+            if (data.keys.OPENAI_API_KEY) document.getElementById("key-openai").value = data.keys.OPENAI_API_KEY;
+            if (data.keys.MARITACA_API_KEY) document.getElementById("key-maritaca").value = data.keys.MARITACA_API_KEY;
+          }
+        }
+      } catch (err) {
+        console.error("Erro ao carregar configurações:", err);
+      }
+    }
+
+    async function saveApiKeys() {
+      const keys = {
+        GEMINI_API_KEY: document.getElementById("key-gemini").value.trim(),
+        GROQ_API_KEY: document.getElementById("key-groq").value.trim(),
+        OPENAI_API_KEY: document.getElementById("key-openai").value.trim(),
+        MARITACA_API_KEY: document.getElementById("key-maritaca").value.trim(),
+      };
+      try {
+        const res = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(keys)
+        });
+        if (res.ok) {
+          toggleModal("modal-keys");
+          loadConfig();
+          alert("Chaves salvas com sucesso!");
+        } else {
+          alert("Erro ao salvar chaves.");
+        }
+      } catch (err) {
+        alert("Falha na comunicação com o servidor.");
+      }
+    }
+
+    async function testApiKeys() {
+      const btn = document.getElementById("btn-test-keys");
+      const box = document.getElementById("key-test-results");
+      btn.disabled = true;
+      btn.classList.add("opacity-50");
+      box.classList.remove("hidden");
+      box.innerHTML = '<div class="text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Testando chaves...</div>';
+
+      try {
+        const res = await fetch("/api/config/test", { method: "POST" });
+        if (!res.ok) throw new Error("Falha ao testar as chaves.");
+        const data = await res.json();
+        const labels = {
+          GEMINI_API_KEY: "Gemini",
+          GROQ_API_KEY: "Groq",
+          OPENAI_API_KEY: "OpenAI",
+          MARITACA_API_KEY: "Maritaca",
+        };
+        box.innerHTML = Object.entries(data.results).map(([key, result]) => {
+          const label = labels[key] || key;
+          const color = result.valid ? "text-emerald-400" : (result.configured ? "text-red-400" : "text-slate-500");
+          const icon = result.valid ? "fa-circle-check" : (result.configured ? "fa-circle-xmark" : "fa-circle-minus");
+          return `<div class="flex items-start gap-2 ${color}"><i class="fa-solid ${icon} mt-0.5"></i><span><strong>${label}:</strong> ${result.message}</span></div>`;
+        }).join("");
+      } catch (err) {
+        box.innerHTML = `<div class="text-red-400"><i class="fa-solid fa-circle-xmark mr-2"></i>${err.message}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("opacity-50");
+      }
+    }
+
+    function toggleModal(id) {
+      const el = document.getElementById(id);
+      el.classList.toggle("hidden");
+    }
+
+    function handleFileSelected(event) {
+      const files = Array.from(event.target.files || []);
+      if (files.length > 0) {
+        document.getElementById("upload-prompt").classList.add("hidden");
+        document.getElementById("upload-info").classList.remove("hidden");
+        document.getElementById("file-name").innerText =
+          `${files.length} PDF(s): ${files.map(file => file.name).join(", ")}`;
+        const container = document.getElementById("gabaritos-container");
+        container.innerHTML = "";
+        files.forEach((file, index) => {
+          const wrapper = document.createElement("div");
+          const label = document.createElement("label");
+          label.className = "block text-xs text-slate-300 mb-1";
+          label.htmlFor = `gabarito-${index}`;
+          label.textContent = `${index + 1}. ${file.name}`;
+          const textarea = document.createElement("textarea");
+          textarea.id = `gabarito-${index}`;
+          textarea.dataset.gabaritoIndex = String(index);
+          textarea.rows = 3;
+          textarea.placeholder = "Cole o gabarito esperado para este PDF (mínimo 10 caracteres)...";
+          textarea.className = "w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition custom-scroll";
+          wrapper.append(label, textarea);
+          container.appendChild(wrapper);
+        });
+      }
+    }
+
+    function clearFile(event) {
+      event.stopPropagation();
+      document.getElementById("pdf-input").value = "";
+      document.getElementById("upload-prompt").classList.remove("hidden");
+      document.getElementById("upload-info").classList.add("hidden");
+      document.getElementById("file-name").innerText = "";
+      document.getElementById("gabaritos-container").innerHTML =
+        '<p class="text-xs text-slate-500">Selecione PDFs para informar os gabaritos correspondentes.</p>';
+    }
+
+    function selectAllModels(check) {
+      document.querySelectorAll("input[name='model']").forEach(cb => cb.checked = check);
+    }
+
+    function switchTab(tab) {
+      ['cards', 'charts', 'table', 'outputs'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.add("hidden");
+        document.getElementById(`tab-btn-${t}`).classList.remove("border-indigo-500", "text-indigo-400");
+        document.getElementById(`tab-btn-${t}`).classList.add("border-transparent", "text-slate-400");
+      });
+      document.getElementById(`tab-${tab}`).classList.remove("hidden");
+      document.getElementById(`tab-btn-${tab}`).classList.remove("border-transparent", "text-slate-400");
+      document.getElementById(`tab-btn-${tab}`).classList.add("border-indigo-500", "text-indigo-400");
+    }
+
+    async function startBenchmark() {
+      const fileInput = document.getElementById("pdf-input");
+      const files = Array.from(fileInput.files || []);
+      const gabaritos = Array.from(
+        document.querySelectorAll("textarea[data-gabarito-index]")
+      ).map(textarea => textarea.value.trim());
+      const selectedModels = Array.from(document.querySelectorAll("input[name='model']:checked")).map(cb => cb.value);
+      const ocrEngine = document.getElementById("ocr-engine").value;
+
+      if (files.length === 0) {
+        alert("Por favor, selecione pelo menos um arquivo PDF da ATA.");
+        return;
+      }
+      if (gabaritos.length !== files.length || gabaritos.some(text => text.length < 10)) {
+        alert("Preencha um gabarito de pelo menos 10 caracteres para cada PDF.");
+        return;
+      }
+      if (selectedModels.length === 0) {
+        alert("Selecione pelo menos um modelo de IA.");
+        return;
+      }
+
+      // UI State
+      const btn = document.getElementById("btn-run");
+      btn.disabled = true;
+      btn.classList.add("opacity-50", "cursor-not-allowed");
+      const card = document.getElementById("progress-card");
+      card.classList.remove("hidden", "border-red-500/40");
+      card.classList.add("border-indigo-500/30");
+      document.getElementById("progress-status").innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando...';
+      document.getElementById("empty-state").classList.add("hidden");
+      document.getElementById("btn-cancel").classList.remove("hidden");
+      document.getElementById("btn-cancel").disabled = false;
+      startProgressTimer();
+      updateProgress(5, "Enviando PDFs e preparando o lote...");
+
+      const formData = new FormData();
+      files.forEach((file, index) => {
+        formData.append("files", file);
+        formData.append("gabaritos", gabaritos[index]);
+      });
+      formData.append("ocr_engine", ocrEngine);
+      formData.append("models", JSON.stringify(selectedModels));
+
+      try {
+        const res = await fetch("/api/benchmark", {
+          method: "POST",
+          body: formData
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Erro no processamento do benchmark.");
+        }
+
+        const data = await res.json();
+        currentJobId = data.job_id;
+        const engineLabel = ocrEngine === "tesseract" ? "Tesseract" : "PaddleOCR";
+        updateProgress(10, `Lote iniciado com ${engineLabel}. Processando pares em sequência...`);
+
+        await pollBenchmark(currentJobId);
+
+        updateProgress(100, "Concluído!");
+        setTimeout(() => {
+          document.getElementById("progress-card").classList.add("hidden");
+        }, 1500);
+
+        renderResults(currentResults);
+
+      } catch (err) {
+        stopProgressTimer();
+        currentJobId = null;
+        document.getElementById("btn-cancel").classList.add("hidden");
+        if (err.message === "Benchmark cancelado pelo usuário.") {
+          updateProgress(0, "Benchmark cancelado.");
+          document.getElementById("progress-status").innerHTML = '<i class="fa-solid fa-circle-stop"></i> Cancelado';
+          setTimeout(() => card.classList.add("hidden"), 2500);
+        } else {
+          card.classList.remove("hidden", "border-indigo-500/30");
+          card.classList.add("border-red-500/40");
+          document.getElementById("progress-status").innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> Erro na execução';
+          updateProgress(0, "Falha: " + err.message);
+          alert("Erro na execução: " + err.message);
+        }
+      } finally {
+        stopProgressTimer();
+        document.getElementById("btn-cancel").classList.add("hidden");
+        btn.disabled = false;
+        btn.classList.remove("opacity-50", "cursor-not-allowed");
+      }
+    }
+
+    async function pollBenchmark(jobId) {
+      while (true) {
+        const res = await fetch(`/api/benchmark/${jobId}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Falha ao consultar o progresso do benchmark.");
+        }
+
+        const job = await res.json();
+        updateProgress(job.percent ?? 0, job.detail || "Processando...");
+
+        if (job.status === "completed") {
+          currentResults = job.results || [];
+          return;
+        }
+        if (job.status === "failed") {
+          throw new Error(job.error || "Erro no processamento do benchmark.");
+        }
+        if (job.status === "cancelled") {
+          throw new Error("Benchmark cancelado pelo usuário.");
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    async function resumeActiveBenchmark() {
+      try {
+        const res = await fetch("/api/benchmark/active");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.job_id) return;
+
+        currentJobId = data.job_id;
+        const card = document.getElementById("progress-card");
+        card.classList.remove("hidden", "border-red-500/40");
+        card.classList.add("border-indigo-500/30");
+        document.getElementById("progress-status").innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando...';
+        document.getElementById("empty-state").classList.add("hidden");
+        document.getElementById("btn-cancel").classList.remove("hidden");
+        document.getElementById("btn-cancel").disabled = false;
+        document.getElementById("btn-run").disabled = true;
+        document.getElementById("btn-run").classList.add("opacity-50", "cursor-not-allowed");
+        startProgressTimer();
+        updateProgress(data.percent || 0, data.detail || "Retomando benchmark em execução...");
+
+        await pollBenchmark(currentJobId);
+
+        updateProgress(100, "Concluído!");
+        setTimeout(() => {
+          document.getElementById("progress-card").classList.add("hidden");
+        }, 1500);
+        renderResults(currentResults);
+      } catch (err) {
+        console.error("Erro ao retomar benchmark:", err);
+      } finally {
+        stopProgressTimer();
+        currentJobId = null;
+        document.getElementById("btn-cancel").classList.add("hidden");
+        const btn = document.getElementById("btn-run");
+        btn.disabled = false;
+        btn.classList.remove("opacity-50", "cursor-not-allowed");
+      }
+    }
+
+    async function cancelBenchmark() {
+      if (!currentJobId) return;
+      const jobId = currentJobId;
+      const btn = document.getElementById("btn-cancel");
+      btn.disabled = true;
+      btn.classList.add("opacity-50");
+      try {
+        await fetch(`/api/benchmark/${jobId}`, { method: "DELETE" });
+        updateProgress(0, "Cancelando benchmark...");
+      } catch (err) {
+        console.error("Erro ao cancelar benchmark:", err);
+      }
+    }
+
+    function startProgressTimer() {
+      stopProgressTimer();
+      progressStartedAt = Date.now();
+      document.getElementById("progress-elapsed").innerText = "0s";
+      progressTimer = setInterval(() => {
+        const totalSeconds = Math.floor((Date.now() - progressStartedAt) / 1000);
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        document.getElementById("progress-elapsed").innerText =
+          minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+      }, 1000);
+    }
+
+    function stopProgressTimer() {
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+    }
+
+    function updateProgress(percent, text) {
+      document.getElementById("progress-bar").style.width = percent + "%";
+      document.getElementById("progress-percent").innerText = percent + "%";
+      document.getElementById("progress-detail").innerText = text;
+    }
+
+    function renderResults(results) {
+      if (!results || results.length === 0) return;
+      document.getElementById("results-area").classList.remove("hidden");
+
+      const okResults = results.filter(r => r.Status === "Sucesso");
+
+      // Metrics Summary
+      document.getElementById("summary-total").innerText = `${okResults.length}/${results.length}`;
+
+      if (okResults.length > 0) {
+        const bestLev = okResults.reduce((max, r) => r['Levenshtein Sim (%)'] > max['Levenshtein Sim (%)'] ? r : max, okResults[0]);
+        const cheap = okResults.reduce((min, r) => r['Custo (USD)'] < min['Custo (USD)'] ? r : min, okResults[0]);
+        const fast = okResults.reduce((min, r) => r['Latência (s)'] < min['Latência (s)'] ? r : min, okResults[0]);
+
+        document.getElementById("summary-accuracy").innerText = `${bestLev['Levenshtein Sim (%)']}%`;
+        document.getElementById("summary-best-model").innerText = bestLev.Modelo.split('/').pop();
+
+        document.getElementById("summary-cost").innerText = `$${cheap['Custo (USD)'].toFixed(6)}`;
+        document.getElementById("summary-cheap-model").innerText = cheap.Modelo.split('/').pop();
+
+        document.getElementById("summary-latency").innerText = `${fast['Latência (s)']}s`;
+        document.getElementById("summary-fast-model").innerText = fast.Modelo.split('/').pop();
+      }
+
+      // Render Cards
+      const cardsGrid = document.getElementById("cards-grid");
+      cardsGrid.innerHTML = "";
+      const colors = ["#6366f1", "#06b6d4", "#10b981", "#f59e0b", "#ec4899"];
+
+      results.forEach((r, idx) => {
+        const color = colors[idx % colors.length];
+        const isOk = r.Status === "Sucesso";
+        const card = document.createElement("div");
+        card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg relative overflow-hidden";
+        card.innerHTML = `
+          <div class="flex justify-between items-start mb-3">
+            <div>
+              <span class="text-xs uppercase font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">${r.Provedor}</span>
+              <h4 class="text-base font-bold text-white mt-1.5 truncate max-w-[200px]" title="${r.Modelo}">${r.Modelo.split('/').pop()}</h4>
+            </div>
+            <span class="text-xs px-2 py-0.5 rounded font-medium ${isOk ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}">
+              ${r.Status}
+            </span>
+          </div>
+          <div class="my-3 py-2 border-y border-slate-800/80 flex items-baseline justify-between">
+            <span class="text-xs text-slate-400">Levenshtein</span>
+            <span class="text-2xl font-black text-indigo-400">${r['Levenshtein Sim (%)']}%</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs text-slate-400">
+            <div>Cosseno: <strong class="text-slate-200">${r['Cosseno Sim']}</strong></div>
+            <div>Latência: <strong class="text-slate-200">${r['Latência (s)']}s</strong></div>
+            <div>Custo: <strong class="text-slate-200">$${r['Custo (USD)'].toFixed(6)}</strong></div>
+            <div>LaTeX: <strong class="${r['LaTeX Válido'] === 'Sim' ? 'text-emerald-400' : 'text-slate-400'}">${r['LaTeX Válido']}</strong></div>
+          </div>
+        `;
+        const fileLabel = document.createElement("p");
+        fileLabel.className = "text-xs text-slate-500 truncate mt-3";
+        fileLabel.textContent = r.Arquivo || "";
+        fileLabel.title = r.Arquivo || "";
+        card.appendChild(fileLabel);
+        cardsGrid.appendChild(card);
+      });
+
+      // Render Table
+      const tbody = document.getElementById("table-body");
+      tbody.innerHTML = "";
+      results.forEach(r => {
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-800/40 transition";
+        tr.innerHTML = `
+          <td class="py-3 px-4 font-medium text-white">${r.Modelo}</td>
+          <td class="py-3 px-4 font-semibold text-indigo-400">${r['Levenshtein Sim (%)']}%</td>
+          <td class="py-3 px-4">${r['Cosseno Sim']}</td>
+          <td class="py-3 px-4">$${r['Custo (USD)'].toFixed(6)}</td>
+          <td class="py-3 px-4">${r['Latência (s)']}s</td>
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded text-xs ${r['LaTeX Válido'] === 'Sim' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}">${r['LaTeX Válido']}</span></td>
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded text-xs ${r.Status === 'Sucesso' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}">${r.Status}</span></td>
+        `;
+        const fileCell = document.createElement("td");
+        fileCell.className = "py-3 px-4 max-w-48 truncate";
+        fileCell.textContent = r.Arquivo || "";
+        fileCell.title = r.Arquivo || "";
+        tr.insertBefore(fileCell, tr.firstChild);
+        tbody.appendChild(tr);
+      });
+
+      // Render LLM Outputs
+      const outContainer = document.getElementById("outputs-container");
+      outContainer.innerHTML = "";
+      results.forEach(r => {
+        const details = document.createElement("details");
+        details.className = "bg-slate-900 border border-slate-800 rounded-xl p-4 group";
+        details.innerHTML = `
+          <summary class="font-semibold text-slate-200 cursor-pointer flex justify-between items-center select-none">
+            <span class="flex items-center gap-2">
+              <i class="fa-solid fa-robot text-indigo-400"></i> ${r.Modelo}
+            </span>
+            <span class="text-xs text-indigo-400 group-open:rotate-180 transition transform">▼</span>
+          </summary>
+          <div class="mt-4 pt-4 border-t border-slate-800">
+            <pre class="bg-slate-950 p-4 rounded-lg text-xs text-slate-300 overflow-x-auto whitespace-pre-wrap font-mono custom-scroll">${r.Resultado || 'Nenhum resultado gerado.'}</pre>
+          </div>
+        `;
+        const fileLabel = document.createElement("span");
+        fileLabel.className = "text-xs text-slate-400 ml-2";
+        fileLabel.textContent = r.Arquivo || "";
+        details.querySelector("summary").appendChild(fileLabel);
+        outContainer.appendChild(details);
+      });
+
+      // Render Charts
+      renderCharts(okResults);
+    }
+
+    function renderCharts(data) {
+      if (!data || data.length === 0) return;
+      const labels = data.map(d => d.Modelo.split('/').pop());
+
+      const chartConfig = (id, label, values, color, maxVal) => {
+        if (charts[id]) charts[id].destroy();
+        const ctx = document.getElementById(id).getContext('2d');
+        charts[id] = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: label,
+              data: values,
+              backgroundColor: color + '99',
+              borderColor: color,
+              borderWidth: 1.5,
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: {
+                beginAtZero: true,
+                max: maxVal,
+                grid: { color: '#33415533' },
+                ticks: { color: '#94a3b8' }
+              },
+              x: {
+                grid: { display: false },
+                ticks: { color: '#94a3b8' }
+              }
+            }
+          }
+        });
+      };
+
+      chartConfig('chart-levenshtein', 'Levenshtein (%)', data.map(d => d['Levenshtein Sim (%)']), '#6366f1', 100);
+      chartConfig('chart-cosine', 'Cosseno', data.map(d => d['Cosseno Sim']), '#06b6d4', 1.0);
+      chartConfig('chart-latency', 'Latência (s)', data.map(d => d['Latência (s)']), '#f59e0b', undefined);
+      chartConfig('chart-cost', 'Custo (USD)', data.map(d => d['Custo (USD)']), '#10b981', undefined);
+    }
+
+    async function downloadExport(format) {
+      if (!currentResults || currentResults.length === 0) {
+        alert("Execute o benchmark primeiro para ter dados de exportação.");
+        return;
+      }
+      try {
+        const res = await fetch(`/api/export/${format}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(currentResults)
+        });
+        if (!res.ok) throw new Error("Falha ao exportar.");
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const ext = { excel: 'xlsx', csv: 'csv', json: 'json', latex: 'tex' }[format] || 'txt';
+        a.download = `benchmark_resultados.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch (err) {
+        alert("Erro ao realizar download: " + err.message);
+      }
+    }
+  </script>
+
+</body>
+</html>

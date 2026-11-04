@@ -21,6 +21,7 @@ Este projeto permite benchmarking automatizado de diferentes modelos de LLM (Lar
 - 📥 **Exportação Múltipla** - CSV, JSON, Excel, LaTeX
 - 🔐 **Segurança** - Validação de inputs e isolamento de chaves de API em sessão temporária do navegador
 - 📝 **Logging Estruturado** - Rastreamento completo em JSON
+- 🔎 **OCR em dois motores** - PaddleOCR prioritário e Tesseract como fallback por página
 - 🧪 **Suite de Testes** - Cobertura de 80%+ do código
 
 ## 🚀 Quick Start
@@ -52,16 +53,20 @@ cp .env.example .env
 # Edite .env e adicione suas API keys
 ```
 
+O OCR de PDFs digitalizados usa PaddleOCR (CPU) como motor principal e Tesseract em
+português (`por`) como fallback por página. Além das dependências Python, instale o
+executável do Tesseract e os dados de idioma português; configure `TESSERACT_CMD`
+quando o executável não estiver no `PATH`. O arquivo `tessdata/por.traineddata`
+incluído no projeto é usado automaticamente se estiver disponível. PDFs com texto
+nativo continuam usando a camada de texto existente, evitando OCR desnecessário.
+
 ### Uso
 
 ```bash
-# Inicie a aplicação
-streamlit run ui/app.py
-
-# Ou use o script de inicialização (recomendado)
+# Inicie a aplicação web (FastAPI)
 python run_app.py
 
-# Acesse em http://localhost:8501
+# Acesse em http://localhost:8000
 ```
 
 ## 📁 Estrutura do Projeto
@@ -120,20 +125,28 @@ ENVIRONMENT=production
 
 ### Modelos Suportados
 
-- `groq/llama-3.3-70b-versatile`
-- `groq/llama-3.1-8b-instant`
+- `groq/openai/gpt-oss-120b`
+- `groq/qwen/qwen3.8-27b`
 - `gemini/gemini-2.5-flash`
+- `gemini/gemini-3.5-flash-lite`
 - `openai/gpt-4o-mini`
 - `maritaca/sabia-3`
 
 ## 📊 Como Usar
 
-1. **Configure APIs** na Sidebar
+1. **Configure APIs** no botão "Configurar APIs"
 2. **Selecione modelos** a testar
-3. **Upload do PDF** e **Gabarito** (texto esperado)
+3. **Envie um ou mais PDFs** e informe um **gabarito correspondente** para cada arquivo
 4. **Clique em "Iniciar Benchmarking"**
 5. **Visualize resultados** em tempo real
 6. **Exporte dados** em múltiplos formatos
+
+No endpoint FastAPI `/api/benchmark`, envie os arquivos como campos multipart
+repetidos `files` e os respectivos textos como campos `gabaritos`, ambos na mesma
+ordem. O campo opcional `ocr_engine` aceita `paddle` (padrão, com fallback para
+Tesseract) ou `tesseract`. O formato legado de um par (`file` e `gabarito`)
+continua aceito. O lote processa um par por vez; uma falha em um PDF é registrada
+sem interromper os pares seguintes.
 
 ### Métricas Explicadas
 

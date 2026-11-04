@@ -3,6 +3,7 @@ Gerenciamento seguro de variáveis de ambiente.
 """
 
 import os
+import sys
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -20,6 +21,7 @@ class EnvManager:
         "GROQ_API_KEY",
         "OPENAI_API_KEY",
         "MARITACA_API_KEY",
+        "ANTHROPIC_API_KEY",
     }
 
     @classmethod
@@ -35,13 +37,16 @@ class EnvManager:
         Verifica primeiro o st.session_state (seguro por sessão no Streamlit).
         Nunca expõe chaves sensíveis em logs.
         """
-        # Tenta ler do st.session_state para isolamento por sessão do usuário
-        try:
-            import streamlit as st
-            if key in st.session_state and st.session_state[key]:
-                return st.session_state[key]
-        except Exception:
-            pass
+        # Tenta ler do st.session_state para isolamento por sessão do usuário.
+        # Só faz isso quando o Streamlit está realmente carregado (evita
+        # warnings e custo de import no servidor FastAPI/CLI).
+        if "streamlit" in sys.modules:
+            try:
+                import streamlit as st
+                if key in st.session_state and st.session_state[key]:
+                    return st.session_state[key]
+            except Exception:
+                pass
 
         value = os.getenv(key, default)
 
@@ -53,10 +58,13 @@ class EnvManager:
         return value
 
     @classmethod
-    def set(cls, key: str, value: str) -> bool:
+    def set(cls, key: str, value: str, persist: bool = False) -> bool:
         """
         Salva variável de ambiente de forma segura.
-        Chaves sensíveis são salvas apenas na sessão do Streamlit.
+
+        Em chaves sensíveis, o padrão é manter apenas em memória (isolamento por
+        sessão do Streamlit). O servidor FastAPI usa persist=True para gravar no
+        .env e manter as chaves após reiniciar o processo.
         """
 
         if not key or not value:
@@ -68,19 +76,26 @@ class EnvManager:
             clean_value = value.strip().replace('"', "").replace("'", "")
 
             if key in cls.SENSITIVE_KEYS:
-                # Salva apenas no session_state do Streamlit (temporário e isolado por usuário)
-                try:
-                    import streamlit as st
-                    st.session_state[key] = clean_value
-                    # Salva também no os.environ para threads async que perdem o contexto do st.session_state
-                    os.environ[key] = clean_value
+                # Tenta manter também no session_state do Streamlit, quando disponível.
+                if "streamlit" in sys.modules:
+                    try:
+                        import streamlit as st
+                        st.session_state[key] = clean_value
+                    except Exception:
+                        # Fora do runtime do Streamlit (FastAPI/CLI) isso é esperado.
+                        pass
+
+                # Sempre disponibiliza para threads async, que perdem o contexto
+                # do st.session_state.
+                os.environ[key] = clean_value
+
+                if persist:
+                    set_key(str(cls.ENV_PATH), key, clean_value)
+                    logger.info(f"Saved sensitive key to .env and os.environ: {key}")
+                else:
                     logger.info(f"Saved sensitive key to session state and os.environ: {key}")
-                    return True
-                except Exception as e:
-                    logger.error(f"Failed to save sensitive key to session state: {e}")
-                    # Fallback para os.environ em ambientes sem Streamlit (ex: CLI/Testes)
-                    os.environ[key] = clean_value
-                    return True
+
+                return True
             else:
                 # Salva não-sensíveis em memória e no arquivo .env
                 os.environ[key] = clean_value
@@ -92,13 +107,21 @@ class EnvManager:
             return False
 
     @classmethod
+    def _is_usable_key(cls, value: Optional[str]) -> bool:
+        """Considera placeholders do .env.example como chave não configurada."""
+        if not value:
+            return False
+        value = str(value).strip()
+        return bool(value) and not value.startswith("your_")
+
+    @classmethod
     def get_configured_apis(cls) -> Dict[str, bool]:
         """Retorna quais APIs estão configuradas"""
         return {
-            "gemini": bool(cls.get("GEMINI_API_KEY")),
-            "groq": bool(cls.get("GROQ_API_KEY")),
-            "openai": bool(cls.get("OPENAI_API_KEY")),
-            "maritaca": bool(cls.get("MARITACA_API_KEY")),
+            "gemini": cls._is_usable_key(cls.get("GEMINI_API_KEY")),
+            "groq": cls._is_usable_key(cls.get("GROQ_API_KEY")),
+            "openai": cls._is_usable_key(cls.get("OPENAI_API_KEY")),
+            "maritaca": cls._is_usable_key(cls.get("MARITACA_API_KEY")),
         }
 
     @classmethod

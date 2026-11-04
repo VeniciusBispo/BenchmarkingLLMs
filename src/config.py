@@ -1,16 +1,15 @@
 from typing import List, Dict
 
 DEFAULT_MODELS: List[str] = [
-    "groq/llama-3.3-70b-versatile",
-    "groq/llama-3.1-8b-instant",
+    "groq/openai/gpt-oss-120b",
+    "groq/qwen/qwen3.8-27b",
     "gemini/gemini-2.5-flash",
 ]
 
 DEFAULT_FALLBACK_CHAIN: List[str] = [
-    "gemini/gemini-2.5-pro",
-    "anthropic/claude-3-5-sonnet-20240620",
+    "gemini/gemini-3.5-flash-lite",
     "openai/gpt-4o",
-    "gemini/gemini-1.5-flash"
+    "groq/qwen/qwen3.8-27b",
 ]
 
 EXPERIMENT_NAME = "LLM_Benchmarking_M1"

@@ -15,7 +15,7 @@ class TestModelResult:
     def sample_model(self):
         """Cria modelo de exemplo"""
         return ModelResult(
-            model="groq/llama-3.3-70b-versatile",
+            model="groq/openai/gpt-oss-120b",
             provider="GROQ",
             content="Test content",
             metrics={
@@ -46,7 +46,7 @@ class TestModelResult:
     def test_to_dict(self, sample_model):
         """Testa conversão para dicionário"""
         data = sample_model.to_dict()
-        assert data["model"] == "groq/llama-3.3-70b-versatile"
+        assert data["model"] == "groq/openai/gpt-oss-120b"
         assert data["status"] == "success"
 
 
@@ -57,7 +57,7 @@ class TestBenchmarkResult:
     def sample_benchmark(self):
         """Cria benchmark de exemplo"""
         model1 = ModelResult(
-            model="groq/llama-3.3-70b-versatile",
+            model="groq/openai/gpt-oss-120b",
             provider="GROQ",
             content="Test content 1",
             metrics={
@@ -97,7 +97,7 @@ class TestBenchmarkResult:
         """Testa seleção do melhor modelo"""
         best = sample_benchmark.best_model
         assert best is not None
-        assert best.model == "groq/llama-3.3-70b-versatile"
+        assert best.model == "groq/openai/gpt-oss-120b"
 
     def test_cheapest_model(self, sample_benchmark):
         """Testa seleção do modelo mais barato"""

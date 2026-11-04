@@ -17,9 +17,10 @@ class InputValidator:
     MAX_GABARITO_LENGTH = 100000
 
     VALID_MODELS = [
-        "groq/llama-3.3-70b-versatile",
-        "groq/llama-3.1-8b-instant",
+        "groq/openai/gpt-oss-120b",
+        "groq/qwen/qwen3.8-27b",
         "gemini/gemini-2.5-flash",
+        "gemini/gemini-3.5-flash-lite",
         "openai/gpt-4o-mini",
         "maritaca/sabia-3",
     ]

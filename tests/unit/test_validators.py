@@ -43,7 +43,7 @@ class TestValidateModels:
     def test_valid_models(self):
         """Modelos válidos passam na validação"""
         models = [
-            "groq/llama-3.3-70b-versatile",
+            "groq/openai/gpt-oss-120b",
             "gemini/gemini-2.5-flash",
         ]
         valid, msg = InputValidator.validate_models(models)
