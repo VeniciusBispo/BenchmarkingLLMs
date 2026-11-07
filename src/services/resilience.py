@@ -188,6 +188,9 @@ class ResilientLLMClient:
             raise ValueError("O parâmetro 'model' é obrigatório.")
 
         allow_fallback = bool(kwargs.pop("allow_fallback", True))
+        # Falso para reproduzir um cliente sem reenvio de correção de JSON
+        # (o sistema de atas recebe a resposta uma única vez).
+        validar_json = bool(kwargs.pop("validar_json", True))
         models_to_try = self._build_model_sequence(original_model, allow_fallback)
         last_error: Optional[Exception] = None
 
@@ -218,7 +221,9 @@ class ResilientLLMClient:
 
             for attempt, backoff in enumerate(self.BACKOFF_STEPS, 1):
                 try:
-                    response = await self._execute_and_validate(model_kwargs, run_id)
+                    response = await self._execute_and_validate(
+                        model_kwargs, run_id, validar_json
+                    )
 
                     # If we reach here, the call succeeded and response is valid
                     self._cleanup_state(run_id)
@@ -328,14 +333,16 @@ class ResilientLLMClient:
         self.log.critical(error_final)
         raise RuntimeError(error_final) from last_error
 
-    async def _execute_and_validate(self, kwargs: Dict[str, Any], run_id: str) -> litellm.ModelResponse:
+    async def _execute_and_validate(
+        self, kwargs: Dict[str, Any], run_id: str, validar_json: bool = True
+    ) -> litellm.ModelResponse:
         """
         Executes acompletion, handles interrupted responses, and validates content.
         Raises ValueError if the content is persistently invalid.
         """
         model = kwargs.get("model")
         messages = list(kwargs.get("messages", []))
-        expect_json = self._is_json_expected(kwargs)
+        expect_json = validar_json and self._is_json_expected(kwargs)
         timeout = float(kwargs.get("timeout") or self.DEFAULT_TIMEOUT)
 
         # Validation Loop (Empty / JSON / Interrupted)
