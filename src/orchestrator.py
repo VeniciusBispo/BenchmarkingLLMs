@@ -10,6 +10,8 @@ from src.config import EXPERIMENT_NAME
 from src.logger import logger
 from src.utils.env_manager import env_manager
 from src.services.resilience import resilient_client
+from src.services.pos_extracao import limpar_pontos
+from src.services.prompt_sistema import json_para_tabela, montar_prompt, parsear_resposta
 
 load_dotenv(override=True)
 
@@ -105,42 +107,34 @@ class LLMOrchestrator:
         model: str,
         allow_fallback: bool = False
     ) -> Dict[str, Any]:
-        system_prompt = (
-            "Voce e um assistente especializado em extrair informacoes de atas departamentais. "
-            "Sua tarefa e ler o texto fornecido e extrair os pontos de pauta organizados em uma tabela."
-        )
-        
-        user_content = f"""
-Considerando o texto da ata abaixo, crie uma tabela com as seguintes colunas:
-- Data da reunião no formato dd/mm/aaaa
-- Tipo da reunião (ex: colegiado de curso, conselho departamental)
-- Se é ordinária ou extraordinária
-- Ordem da reunião (ex: primeira, segunda, terceira)
-- Número do ponto de pauta
-- Ponto de pauta conforme descrito inicialmente no documento
-- Descrição completa do ponto de pauta conforme consta na ata (o texto deve ser exatamente como está na ata.)
-
-Informações sobre agradecimentos finais não devem ser consideradas.
-Informações sobre quem lavrou a ata não devem ser consideradas.
-O texto da ata é:
-\"\"\"
-{texto_ata}
-\"\"\"
-"""
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content}
-        ]
-        
+        # Mesmo prompt e mesma forma de envio do sistema de atas: uma única
+        # mensagem, temperatura 0, saída em JSON e sem reenvio para corrigir o JSON.
         kwargs = {
             "model": model,
-            "messages": messages,
+            "messages": [{"role": "user", "content": montar_prompt(texto_ata)}],
             "temperature": 0.0,
+            "response_format": {"type": "json_object"},
+            "validar_json": False,
             "allow_fallback": allow_fallback
         }
 
-        print(f"[DEBUG] Chamando call_llm com resiliência para model={model}")
-        
-        return await self.call_llm(**kwargs)
+        resposta = await self.call_llm(**kwargs)
+        if resposta.get("status") != "success":
+            return resposta
+
+        bruto = resposta.get("content") or ""
+        resposta["raw_content"] = bruto
+        try:
+            # Mesma limpeza que o sistema aplica antes de salvar os pontos.
+            resposta["content"] = json_para_tabela(limpar_pontos(parsear_resposta(bruto)))
+        except (ValueError, TypeError) as error:
+            # O sistema também rejeita a ata quando não consegue ler o JSON.
+            return {
+                "status": "error",
+                "error": f"Resposta não é um JSON válido: {error}",
+                "latency": resposta.get("latency", 0.0),
+                "raw_content": bruto,
+            }
+        return resposta
 
 orchestrator = LLMOrchestrator()
