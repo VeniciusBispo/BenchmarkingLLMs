@@ -97,20 +97,16 @@
           </div>
         </div>
 
-        <div class="mb-5">
-          <label for="ocr-engine" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            2. Motor de OCR
-          </label>
-          <select id="ocr-engine" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500">
-            <option value="paddle" selected>PaddleOCR (fallback automático para Tesseract)</option>
-            <option value="tesseract">Tesseract</option>
-          </select>
-        </div>
+        <p class="mb-5 text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
+          <i class="fa-solid fa-code-compare text-indigo-400"></i>
+          Cada PDF é lido pelo <strong class="text-slate-200">PaddleOCR</strong> e pelo
+          <strong class="text-slate-200">Tesseract</strong>, e os dois textos passam pelos mesmos modelos.
+        </p>
 
         <!-- Gabaritos (one for each PDF) -->
         <div class="mb-5">
           <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            3. Gabarito de cada PDF
+            2. Gabarito de cada PDF
           </label>
           <div id="gabaritos-container" class="space-y-3">
             <p class="text-xs text-slate-500">Selecione PDFs para informar os gabaritos correspondentes.</p>
@@ -121,7 +117,7 @@
         <div class="mb-6">
           <div class="flex justify-between items-center mb-2">
             <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              4. Modelos de IA
+              3. Modelos de IA
             </label>
             <button onclick="selectAllModels(true)" class="text-xs text-indigo-400 hover:underline">Selecionar todos</button>
           </div>
@@ -312,6 +308,7 @@
               <thead class="bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800">
                 <tr>
                   <th class="py-3 px-4">Arquivo</th>
+                  <th class="py-3 px-4">OCR</th>
                   <th class="py-3 px-4">Modelo</th>
                   <th class="py-3 px-4">Levenshtein (%)</th>
                   <th class="py-3 px-4">Cosseno</th>
@@ -559,7 +556,6 @@
         document.querySelectorAll("textarea[data-gabarito-index]")
       ).map(textarea => textarea.value.trim());
       const selectedModels = Array.from(document.querySelectorAll("input[name='model']:checked")).map(cb => cb.value);
-      const ocrEngine = document.getElementById("ocr-engine").value;
 
       if (files.length === 0) {
         alert("Por favor, selecione pelo menos um arquivo PDF da ATA.");
@@ -593,7 +589,7 @@
         formData.append("files", file);
         formData.append("gabaritos", gabaritos[index]);
       });
-      formData.append("ocr_engine", ocrEngine);
+      formData.append("ocr_engine", "both");
       formData.append("models", JSON.stringify(selectedModels));
 
       try {
@@ -609,8 +605,7 @@
 
         const data = await res.json();
         currentJobId = data.job_id;
-        const engineLabel = ocrEngine === "tesseract" ? "Tesseract" : "PaddleOCR";
-        updateProgress(10, `Lote iniciado com ${engineLabel}. Processando pares em sequência...`);
+        updateProgress(10, "Lote iniciado com PaddleOCR e Tesseract. Processando pares em sequência...");
 
         await pollBenchmark(currentJobId);
 
@@ -764,7 +759,8 @@
         const fast = okResults.reduce((min, r) => r['Latência (s)'] < min['Latência (s)'] ? r : min, okResults[0]);
 
         document.getElementById("summary-accuracy").innerText = `${bestLev['Levenshtein Sim (%)']}%`;
-        document.getElementById("summary-best-model").innerText = bestLev.Modelo.split('/').pop();
+        document.getElementById("summary-best-model").innerText =
+          [bestLev.Modelo.split('/').pop(), bestLev.OCR].filter(Boolean).join(" · ");
 
         document.getElementById("summary-cost").innerText = `$${cheap['Custo (USD)'].toFixed(6)}`;
         document.getElementById("summary-cheap-model").innerText = cheap.Modelo.split('/').pop();
@@ -806,7 +802,7 @@
         `;
         const fileLabel = document.createElement("p");
         fileLabel.className = "text-xs text-slate-500 truncate mt-3";
-        fileLabel.textContent = r.Arquivo || "";
+        fileLabel.textContent = [r.OCR, r.Arquivo].filter(Boolean).join(" · ");
         fileLabel.title = r.Arquivo || "";
         card.appendChild(fileLabel);
         cardsGrid.appendChild(card);
@@ -819,6 +815,7 @@
         const tr = document.createElement("tr");
         tr.className = "hover:bg-slate-800/40 transition";
         tr.innerHTML = `
+          <td class="py-3 px-4">${r.OCR || "-"}</td>
           <td class="py-3 px-4 font-medium text-white">${r.Modelo}</td>
           <td class="py-3 px-4 font-semibold text-indigo-400">${r['Levenshtein Sim (%)']}%</td>
           <td class="py-3 px-4">${r['Cosseno Sim']}</td>
@@ -854,7 +851,7 @@
         `;
         const fileLabel = document.createElement("span");
         fileLabel.className = "text-xs text-slate-400 ml-2";
-        fileLabel.textContent = r.Arquivo || "";
+        fileLabel.textContent = [r.OCR, r.Arquivo].filter(Boolean).join(" · ");
         details.querySelector("summary").appendChild(fileLabel);
         outContainer.appendChild(details);
       });
@@ -865,7 +862,10 @@
 
     function renderCharts(data) {
       if (!data || data.length === 0) return;
-      const labels = data.map(d => d.Modelo.split('/').pop());
+      const labels = data.map(d => {
+        const nome = d.Modelo.split('/').pop();
+        return d.OCR ? `${nome} · ${d.OCR}` : nome;
+      });
 
       const chartConfig = (id, label, values, color, maxVal) => {
         if (charts[id]) charts[id].destroy();
