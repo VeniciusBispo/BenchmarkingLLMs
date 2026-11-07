@@ -414,7 +414,13 @@ async def _run_benchmark_job(
                     elapsed = time.time() - start_t
                     if response.get("status") == "success":
                         content = response.get("content") or ""
+                        # JSON devolvido pelo modelo e a tabela derivada dele.
                         resposta_bruta = _salvar_artefato(
+                            job_id,
+                            f"{prefixo_par}__{ocr_engine}__{model}.json",
+                            response.get("raw_content") or content,
+                        )
+                        _salvar_artefato(
                             job_id, f"{prefixo_par}__{ocr_engine}__{model}.md", content
                         )
                         try:
@@ -462,6 +468,13 @@ async def _run_benchmark_job(
                             "Status": "Sucesso",
                         })
                     else:
+                        if response.get("raw_content"):
+                            # Ex.: JSON inválido: guarda o que o modelo devolveu.
+                            _salvar_artefato(
+                                job_id,
+                                f"{prefixo_par}__{ocr_engine}__{model}__invalida.txt",
+                                response["raw_content"],
+                            )
                         error_message = _friendly_error(
                             response.get("error", "Erro na execução do modelo")
                         )
