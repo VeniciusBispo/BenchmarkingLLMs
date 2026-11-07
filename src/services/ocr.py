@@ -1,6 +1,7 @@
 """Page-by-page OCR with PaddleOCR as the primary engine and Tesseract fallback."""
 
 import os
+import shutil
 import threading
 from pathlib import Path
 from typing import Any, List, Optional
@@ -11,6 +12,19 @@ from PIL import Image
 
 from src.exceptions import ExtractionError
 from src.logger import logger
+from src.services.text_cleaning import remover_numeracao_linhas
+
+
+def _tesseract_padrao_windows() -> Optional[str]:
+    """Executável na pasta de instalação padrão, se não estiver no PATH."""
+    if shutil.which("tesseract"):
+        return None
+    for base in (os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)")):
+        if base:
+            candidato = Path(base) / "Tesseract-OCR" / "tesseract.exe"
+            if candidato.is_file():
+                return str(candidato)
+    return None
 
 
 class OCRService:
@@ -31,6 +45,13 @@ class OCRService:
         if self._paddle_engine is None:
             with self._paddle_lock:
                 if self._paddle_engine is None:
+                    try:
+                        # No Windows, o paddleocr importa o torch (via albumentations)
+                        # depois de carregar o Paddle, e a DLL do torch falha nessa
+                        # ordem (WinError 127 na primeira página). Importar antes evita.
+                        import torch  # noqa: F401
+                    except ImportError:
+                        pass
                     from paddleocr import PaddleOCR
 
                     self._paddle_engine = PaddleOCR(
@@ -74,7 +95,7 @@ class OCRService:
     def _tesseract_text(image: Image.Image) -> str:
         import pytesseract
 
-        configured_command = os.getenv("TESSERACT_CMD")
+        configured_command = os.getenv("TESSERACT_CMD") or _tesseract_padrao_windows()
         if configured_command:
             pytesseract.pytesseract.tesseract_cmd = configured_command
         tessdata_dir = os.getenv("TESSDATA_PREFIX")
@@ -82,13 +103,17 @@ class OCRService:
             bundled_tessdata = Path(__file__).resolve().parents[2] / "tessdata"
             if bundled_tessdata.is_dir():
                 tessdata_dir = str(bundled_tessdata)
-        config = f'--tessdata-dir "{tessdata_dir}"' if tessdata_dir else ""
-        return pytesseract.image_to_string(
-            image, lang="por", config=config
-        ).strip()
+        # Via ambiente: no Windows, aspas em --tessdata-dir viram parte do caminho.
+        if tessdata_dir:
+            os.environ["TESSDATA_PREFIX"] = tessdata_dir
+        return pytesseract.image_to_string(image, lang="por").strip()
 
     def _recognize_page(
-        self, image: Image.Image, page_number: int, engine: str = "paddle"
+        self,
+        image: Image.Image,
+        page_number: int,
+        engine: str = "paddle",
+        allow_fallback: bool = True,
     ) -> str:
         if engine not in self.SUPPORTED_ENGINES:
             raise ValueError(f"Motor de OCR inválido: {engine}")
@@ -127,6 +152,16 @@ class OCRService:
             return text
         except Exception as error:
             paddle_error_message = str(error)
+            if not allow_fallback:
+                # Na comparação entre motores, o Tesseract não pode responder
+                # no lugar do PaddleOCR: a falha precisa aparecer no resultado.
+                self.log.exception(
+                    "PaddleOCR falhou e o fallback está desativado",
+                    extra={"page": page_number, "error": paddle_error_message},
+                )
+                raise ExtractionError(
+                    f"Falha do PaddleOCR na página {page_number}: {paddle_error_message}"
+                ) from error
             self.log.warning(
                 "PaddleOCR falhou; acionando fallback Tesseract",
                 extra={"page": page_number, "error": paddle_error_message},
@@ -155,7 +190,9 @@ class OCRService:
                 f"PaddleOCR: {paddle_error_message}; Tesseract: {tesseract_error}"
             ) from tesseract_error
 
-    def extract_pdf_text(self, file_path: str, engine: str = "paddle") -> str:
+    def extract_pdf_text(
+        self, file_path: str, engine: str = "paddle", allow_fallback: bool = True
+    ) -> str:
         if engine not in self.SUPPORTED_ENGINES:
             raise ValueError(
                 f"Motor de OCR inválido: {engine}. "
@@ -200,7 +237,9 @@ class OCRService:
                     )
                     try:
                         page_texts.append(
-                            self._recognize_page(image, page_index + 1, engine)
+                            self._recognize_page(
+                                image, page_index + 1, engine, allow_fallback
+                            )
                         )
                     finally:
                         image.close()
@@ -217,8 +256,10 @@ class OCRService:
                 f"Não foi possível processar o PDF {path.name}: {error}"
             ) from error
 
-        extracted_text = "\n\n".join(text for text in page_texts if text.strip())
-        if not extracted_text:
+        extracted_text = remover_numeracao_linhas(
+            "\n\n".join(text for text in page_texts if text.strip())
+        )
+        if not extracted_text.strip():
             raise ExtractionError(f"Nenhum texto foi extraído do PDF {path.name}.")
         self.log.info(
             "Extração do PDF concluída",
