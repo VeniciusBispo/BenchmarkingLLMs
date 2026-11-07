@@ -1,33 +1,91 @@
 import io
+import math
+import re
+from pathlib import Path
+
 import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
+from src.services.markdown_table import ler_tabela
+
+_ABA_INVALIDO = re.compile(r"[\[\]:*?/\\]")
+_SIGLA_OCR = {"PaddleOCR": "Paddle", "Tesseract": "Tess"}
+
+
+def _preenchido(value) -> bool:
+    return value is not None and not (isinstance(value, float) and math.isnan(value)) and value != ""
+
+
+def _nome_aba(row, usados: set) -> str:
+    """Nome de aba único (Excel: até 31 caracteres) identificando ata, OCR e modelo."""
+    partes = []
+    arquivo = row.get('Arquivo')
+    if _preenchido(arquivo):
+        partes.append(Path(str(arquivo)).stem.split('_')[-1])
+    ocr = row.get('OCR')
+    if _preenchido(ocr):
+        partes.append(_SIGLA_OCR.get(str(ocr), str(ocr)))
+    partes.append(str(row['Modelo']).split('/')[-1])
+    base = _ABA_INVALIDO.sub("_", " ".join(partes))[:31]
+    nome, n = base, 2
+    while nome.lower() in {u.lower() for u in usados}:
+        sufixo = f" ({n})"
+        nome = base[:31 - len(sufixo)] + sufixo
+        n += 1
+    usados.add(nome)
+    return nome
+
+
+def _escrever_comparativo_ocr(wb, df: pd.DataFrame, header_fill, header_font, border) -> None:
+    """Média por modelo e motor de OCR, só com as execuções bem-sucedidas."""
+    if 'OCR' not in df.columns or df['OCR'].dropna().nunique() < 2:
+        return
+    ok = df[df['Status'] == 'Sucesso'] if 'Status' in df.columns else df
+    if ok.empty:
+        return
+    tabela = (
+        ok.groupby(['Modelo', 'OCR'])
+        .agg(execucoes=('Levenshtein Sim (%)', 'size'),
+             lev=('Levenshtein Sim (%)', 'mean'),
+             cos=('Cosseno Sim', 'mean'),
+             lat=('Latência (s)', 'mean'))
+        .reset_index()
+    )
+    ws = wb.create_sheet(title="Comparativo OCR", index=1)
+    cabecalho = ["Modelo", "OCR", "Execuções com sucesso", "Levenshtein médio (%)",
+                 "Cosseno médio", "Latência média (s)"]
+    for c, titulo in enumerate(cabecalho, 1):
+        cell = ws.cell(row=1, column=c, value=titulo)
+        cell.fill, cell.font, cell.border = header_fill, header_font, border
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for r, (_, linha) in enumerate(tabela.iterrows(), 2):
+        valores = [linha['Modelo'], linha['OCR'], int(linha['execucoes']),
+                   round(linha['lev'], 2), round(linha['cos'], 3), round(linha['lat'], 2)]
+        for c, valor in enumerate(valores, 1):
+            ws.cell(row=r, column=c, value=valor).border = border
+    ws.column_dimensions['A'].width = 30
+    for col in ['B', 'C', 'D', 'E', 'F']:
+        ws.column_dimensions[col].width = 20
+
 def parse_markdown_table(markdown_text: str) -> pd.DataFrame:
     """Converte uma tabela em Markdown para um DataFrame do Pandas."""
-    if not markdown_text or not isinstance(markdown_text, str):
+    headers, table_rows = ler_tabela(markdown_text)
+    if headers is None and table_rows:
+        headers, table_rows = table_rows[0], table_rows[1:]
+    if not headers or not table_rows:
         return pd.DataFrame()
-        
-    lines = [line.strip() for line in markdown_text.strip().split('\n')]
-    table_lines = [line for line in lines if line.startswith('|') and line.endswith('|')]
-    
-    if len(table_lines) < 3:
-        return pd.DataFrame()
-        
-    def split_row(row_str):
-        cells = row_str.split('|')[1:-1]
-        return [cell.strip() for cell in cells]
-        
-    headers = split_row(table_lines[0])
+
     rows = []
-    for line in table_lines[2:]:
-        row_cells = split_row(line)
+    for row_cells in table_rows:
         if len(row_cells) < len(headers):
-            row_cells += [''] * (len(headers) - len(row_cells))
-        else:
-            row_cells = row_cells[:len(headers)]
+            row_cells = row_cells + [''] * (len(headers) - len(row_cells))
+        elif len(row_cells) > len(headers):
+            # Barra no meio do texto não pode descartar o restante da célula.
+            ultima = len(headers) - 1
+            row_cells = row_cells[:ultima] + [' | '.join(row_cells[ultima:])]
         rows.append(row_cells)
-        
+
     return pd.DataFrame(rows, columns=headers)
 
 def escape_latex(text: str) -> str:
@@ -66,8 +124,12 @@ def gerar_latex_responses(df: pd.DataFrame) -> str:
     for idx, (_, row) in enumerate(df.iterrows(), 1):
         modelo = row['Modelo']
         resultado = row.get('Resultado', '')
-        
-        latex_content += f"\\section{{{idx}. {escape_latex(modelo)}}}\n\n"
+        origem = " -- ".join(
+            str(v) for v in (row.get('OCR'), row.get('Arquivo')) if _preenchido(v)
+        )
+        titulo = f"{modelo} ({origem})" if origem else modelo
+
+        latex_content += f"\\section{{{idx}. {escape_latex(titulo)}}}\n\n"
         latex_content += r"""\subsection*{Métricas de Performance}
 \begin{itemize}
 """
@@ -116,9 +178,13 @@ def gerar_excel_bytes(df: pd.DataFrame) -> bytes:
         top=Side(style='thin'), bottom=Side(style='thin')
     )
     
-    resumo_headers = ["Modelo", "Similaridade Levenshtein (%)", "Similaridade Cosseno", 
-                      "Custo (USD)", "Latência (s)", "LaTeX Válido"]
-    
+    resumo_headers = ["Arquivo", "OCR", "Modelo", "Similaridade Levenshtein (%)",
+                      "Levenshtein Bruto (%)", "Similaridade Cosseno",
+                      "Custo (USD)", "Latência (s)", "LaTeX Válido", "Status"]
+    resumo_keys = ["Arquivo", "OCR", "Modelo", "Levenshtein Sim (%)",
+                   "Levenshtein Bruto (%)", "Cosseno Sim",
+                   "Custo (USD)", "Latência (s)", "LaTeX Válido", "Status"]
+
     for col_idx, header in enumerate(resumo_headers, 1):
         cell = ws_resumo.cell(row=1, column=col_idx)
         cell.value = header
@@ -128,28 +194,27 @@ def gerar_excel_bytes(df: pd.DataFrame) -> bytes:
         cell.border = border
         
     for row_idx, (_, row) in enumerate(df.iterrows(), 2):
-        ws_resumo.cell(row=row_idx, column=1).value = row['Modelo']
-        ws_resumo.cell(row=row_idx, column=2).value = row.get('Levenshtein Sim (%)', 'N/A')
-        ws_resumo.cell(row=row_idx, column=3).value = row.get('Cosseno Sim', 'N/A')
-        ws_resumo.cell(row=row_idx, column=4).value = row.get('Custo (USD)', 'N/A')
-        ws_resumo.cell(row=row_idx, column=5).value = row.get('Latência (s)', 'N/A')
-        ws_resumo.cell(row=row_idx, column=6).value = row.get('LaTeX Válido', 'N/A')
-        for col in range(1, 7):
-            cell = ws_resumo.cell(row=row_idx, column=col)
+        for col_idx, key in enumerate(resumo_keys, 1):
+            value = row.get(key, 'N/A')
+            cell = ws_resumo.cell(row=row_idx, column=col_idx)
+            cell.value = value if _preenchido(value) else 'N/A'
             cell.border = border
             cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-            
+
     ws_resumo.column_dimensions['A'].width = 30
-    for col in ['B', 'C', 'D', 'E', 'F']:
-        ws_resumo.column_dimensions[col].width = 22
+    ws_resumo.column_dimensions['C'].width = 30
+    for col in ['B', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
+        ws_resumo.column_dimensions[col].width = 18
+
+    _escrever_comparativo_ocr(wb, df, header_fill, header_font, border)
 
     # Planilhas Individuais com o Markdown parseado
+    usados = set(wb.sheetnames)
     for _, row in df.iterrows():
-        modelo_name = str(row['Modelo']).split('/')[-1][:30]
         resultado = row.get('Resultado', '')
         table_df = parse_markdown_table(resultado)
         if not table_df.empty:
-            ws_mod = wb.create_sheet(title=modelo_name)
+            ws_mod = wb.create_sheet(title=_nome_aba(row, usados))
             for c_idx, col_name in enumerate(table_df.columns, 1):
                 cell = ws_mod.cell(row=1, column=c_idx)
                 cell.value = col_name
