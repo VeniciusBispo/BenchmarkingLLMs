@@ -11,13 +11,17 @@ class DocumentIngestor:
         self.log = logger.getChild("DocumentIngestor")
         self.log.info("DocumentIngestor initialized with PaddleOCR/Tesseract")
 
-    def extract_text(self, file_path: str, ocr_engine: str = "paddle") -> str:
+    def extract_text(
+        self, file_path: str, ocr_engine: str = "paddle", allow_fallback: bool = True
+    ) -> str:
         if not os.path.exists(file_path):
             self.log.error(f"File not found: {file_path}")
             raise FileNotFoundError(f"File not found: {file_path}")
         
         self.log.info(f"Extracting text from {file_path}")
-        result = ocr_service.extract_pdf_text(file_path, engine=ocr_engine)
+        result = ocr_service.extract_pdf_text(
+            file_path, engine=ocr_engine, allow_fallback=allow_fallback
+        )
         self.log.info(f"Successfully extracted text from {file_path}")
         return result
 
