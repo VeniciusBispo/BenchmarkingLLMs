@@ -56,6 +56,9 @@ app.add_middleware(
 
 TEMP_DIR = project_root / "temp"
 TEMP_DIR.mkdir(exist_ok=True)
+# Respostas brutas e texto de OCR de cada execução (pasta ignorada pelo git).
+RESPOSTAS_DIR = project_root / "output" / "respostas"
+OCR_ENGINE_LABELS = {"paddle": "PaddleOCR", "tesseract": "Tesseract"}
 
 # Jobs de benchmark em memória. O servidor roda com um único worker, então
 # isso é suficiente para acompanhar o progresso em tempo real.
@@ -111,6 +114,18 @@ def _friendly_error(error: str) -> str:
         return (
             "Chave de API inválida ou não autorizada. "
             "Verifique a chave em 'Configurar APIs' e tente novamente."
+        )
+
+    # Vem como RateLimitError, mas esperar não resolve: o pedido sozinho passa do limite.
+    if "request too large" in lower:
+        limite = re.search(r"limit\s+(\d+),\s*requested\s+(\d+)", lower)
+        detalhe = (
+            f" (limite {limite.group(1)}, pedido {limite.group(2)} tokens)" if limite else ""
+        )
+        return (
+            "A ata é grande demais para o limite de tokens por minuto do plano "
+            f"deste provedor{detalhe}. Tentar de novo não resolve; use outro modelo "
+            "ou um plano com limite maior."
         )
 
     if any(term in lower for term in [
@@ -187,6 +202,26 @@ def _failure_result(model: str, message: str, elapsed: float = 0.0) -> Dict[str,
     }
 
 
+def _salvar_artefato(job_id: str, nome: str, conteudo: str) -> str:
+    """Grava um artefato da execução e retorna o caminho relativo ao projeto.
+
+    Uma falha ao gravar não deve interromper o benchmark: é registrada no log e
+    o retorno fica vazio.
+    """
+    nome_seguro = re.sub(r"[^\w.\-]+", "_", nome)
+    destino = RESPOSTAS_DIR / job_id / nome_seguro
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(conteudo, encoding="utf-8")
+        return str(destino.relative_to(project_root))
+    except OSError as error:
+        log.warning(
+            "Não foi possível salvar o artefato da execução",
+            extra={"job_id": job_id, "file": nome_seguro, "error": str(error)},
+        )
+        return ""
+
+
 def _evaluate_response(content: str, gabarito: str) -> Dict[str, Any]:
     """Calcula métricas e valida o LaTeX. Executado fora do event loop."""
     metrics = evaluator.run_suite(content, gabarito)
@@ -213,10 +248,12 @@ def _evaluate_response(content: str, gabarito: str) -> Dict[str, Any]:
 
 
 async def _extract_text_without_abandoning_worker(
-    temp_path: Path, ocr_engine: str
+    temp_path: Path, ocr_engine: str, allow_fallback: bool = True
 ) -> str:
     extraction_task = asyncio.create_task(
-        asyncio.to_thread(ingestor.extract_text, str(temp_path), ocr_engine)
+        asyncio.to_thread(
+            ingestor.extract_text, str(temp_path), ocr_engine, allow_fallback
+        )
     )
     try:
         return await asyncio.shield(extraction_task)
@@ -235,7 +272,7 @@ async def _run_benchmark_job(
     job_id: str,
     pairs: List[Tuple[Path, str, str]],
     selected_models: List[str],
-    ocr_engine: str,
+    ocr_engines: List[str],
 ):
     job = JOBS[job_id]
     job["status"] = "running"
@@ -248,7 +285,7 @@ async def _run_benchmark_job(
             extra={
                 "job_id": job_id,
                 "pairs": pair_count,
-                "ocr_engine": ocr_engine,
+                "ocr_engines": ocr_engines,
             },
         )
         for pair_index, (temp_path, gabarito, filename) in enumerate(pairs, start=1):
@@ -263,186 +300,205 @@ async def _run_benchmark_job(
                     "file": filename,
                 },
             )
-            try:
-                _job_update(
-                    job_id,
-                    int(pair_start),
-                    f"Par {pair_index}/{pair_count}: extraindo texto de {filename}...",
-                )
-                text_ata = await _extract_text_without_abandoning_worker(
-                    temp_path, ocr_engine
-                )
-                if not text_ata or not text_ata.strip():
-                    raise RuntimeError("Nenhum texto foi extraído do PDF.")
-                log.info(
-                    "Extração concluída para o par",
-                    extra={
-                        "job_id": job_id,
-                        "pair": pair_index,
-                        "file": filename,
-                        "characters": len(text_ata),
-                    },
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                log.exception(
-                    "Falha isolada no arquivo; lote continuará",
-                    extra={
-                        "job_id": job_id,
-                        "pair": pair_index,
-                        "file": filename,
-                        "error": str(error),
-                    },
-                )
-                error_message = _friendly_error(str(error))
-                for model in selected_models:
-                    failed = _failure_result(
-                        model,
-                        f"Falha ao processar {filename}: {error_message}",
+            engine_count = len(ocr_engines)
+            for engine_index, ocr_engine in enumerate(ocr_engines, start=1):
+                motor = OCR_ENGINE_LABELS[ocr_engine]
+                step_start = pair_start + (engine_index - 1) * (pair_end - pair_start) / engine_count
+                step_end = pair_start + engine_index * (pair_end - pair_start) / engine_count
+                try:
+                    _job_update(
+                        job_id,
+                        int(step_start),
+                        f"Par {pair_index}/{pair_count} ({motor}): extraindo texto de {filename}...",
                     )
-                    failed["Arquivo"] = filename
-                    results.append(failed)
-                _job_update(
-                    job_id,
-                    int(pair_end),
-                    f"Par {pair_index}/{pair_count}: erro em {filename}; "
-                    "seguindo para o proximo arquivo.",
-                    results=list(results),
-                )
-                _remove_staged_file(temp_path, job_id)
-                gc.collect()
-                continue
-
-            model_count = len(selected_models)
-            for model_index, model in enumerate(selected_models, start=1):
-                model_percent = pair_start + (0.1 + 0.9 * model_index / model_count) * (
-                    pair_end - pair_start
-                )
-                _job_update(
-                    job_id,
-                    int(model_percent),
-                    f"Par {pair_index}/{pair_count} — modelo {model_index}/{model_count}: "
-                    f"{model} consultando para {filename}...",
-                )
-
-                if not _get_key_for_model(model):
-                    message = (
-                        f"Chave de API não configurada para o provedor "
-                        f"{model.split('/')[0].upper()}. Clique em 'Configurar APIs'."
+                    text_ata = await _extract_text_without_abandoning_worker(
+                        temp_path, ocr_engine, allow_fallback=engine_count == 1
                     )
-                    log.warning(
-                        "Modelo ignorado por falta de chave de API",
+                    if not text_ata or not text_ata.strip():
+                        raise RuntimeError("Nenhum texto foi extraído do PDF.")
+                    prefixo_par = f"{pair_index:02d}_{Path(filename).stem}"
+                    _salvar_artefato(
+                        job_id, f"{prefixo_par}__texto_{ocr_engine}.txt", text_ata
+                    )
+                    log.info(
+                        "Extração concluída para o par",
                         extra={
                             "job_id": job_id,
                             "pair": pair_index,
                             "file": filename,
-                            "model": model,
+                            "characters": len(text_ata),
                         },
                     )
-                    failed = _failure_result(model, message)
-                    failed["Arquivo"] = filename
-                    results.append(failed)
-                    job["results"] = list(results)
-                    continue
-
-                start_t = time.time()
-                try:
-                    response = await asyncio.wait_for(
-                        orchestrator.processar_ata(
-                            text_ata, model, allow_fallback=False
-                        ),
-                        timeout=PER_MODEL_TIMEOUT,
-                    )
-                except asyncio.TimeoutError:
-                    response = {
-                        "status": "error",
-                        "error": f"Tempo limite de {PER_MODEL_TIMEOUT:.0f}s excedido.",
-                    }
                 except asyncio.CancelledError:
                     raise
                 except Exception as error:
-                    response = {"status": "error", "error": str(error)}
-
-                elapsed = time.time() - start_t
-                if response.get("status") == "success":
-                    content = response.get("content") or ""
-                    try:
-                        evaluation = await asyncio.to_thread(
-                            _evaluate_response, content, gabarito
+                    log.exception(
+                        "Falha isolada no arquivo; lote continuará",
+                        extra={
+                            "job_id": job_id,
+                            "pair": pair_index,
+                            "file": filename,
+                            "error": str(error),
+                        },
+                    )
+                    error_message = _friendly_error(str(error))
+                    for model in selected_models:
+                        failed = _failure_result(
+                            model,
+                            f"Falha ao processar {filename}: {error_message}",
                         )
-                        metrics = evaluation["metrics"]
-                        latex_status = evaluation["latex_status"]
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as error:
-                        log.exception(
-                            "Erro ao calcular métricas",
+                        failed["Arquivo"] = filename
+                        failed["OCR"] = motor
+                        results.append(failed)
+                    _job_update(
+                        job_id,
+                        int(step_end),
+                        f"Par {pair_index}/{pair_count} ({motor}): erro em {filename}; "
+                        "seguindo com o lote.",
+                        results=list(results),
+                    )
+                    gc.collect()
+                    continue
+
+                model_count = len(selected_models)
+                for model_index, model in enumerate(selected_models, start=1):
+                    model_percent = step_start + (0.1 + 0.9 * model_index / model_count) * (
+                        step_end - step_start
+                    )
+                    _job_update(
+                        job_id,
+                        int(model_percent),
+                        f"Par {pair_index}/{pair_count} ({motor}) — modelo {model_index}/{model_count}: "
+                        f"{model} consultando para {filename}...",
+                    )
+
+                    if not _get_key_for_model(model):
+                        message = (
+                            f"Chave de API não configurada para o provedor "
+                            f"{model.split('/')[0].upper()}. Clique em 'Configurar APIs'."
+                        )
+                        log.warning(
+                            "Modelo ignorado por falta de chave de API",
                             extra={
                                 "job_id": job_id,
                                 "pair": pair_index,
                                 "file": filename,
                                 "model": model,
-                                "error": str(error),
                             },
                         )
-                        metrics = {}
-                        latex_status = "Não"
+                        failed = _failure_result(model, message)
+                        failed["Arquivo"] = filename
+                        failed["OCR"] = motor
+                        results.append(failed)
+                        job["results"] = list(results)
+                        continue
 
-                    results.append({
-                        "Arquivo": filename,
-                        "Modelo": model,
-                        "Provedor": model.split("/")[0].upper(),
-                        "Levenshtein Sim (%)": round(
-                            metrics.get("levenshtein_sim", 0), 2
-                        ),
-                        "Cosseno Sim": round(metrics.get("cosine_sim", 0), 3),
-                        "Custo (USD)": round(response.get("cost", 0.0), 6),
-                        "Latência (s)": round(elapsed, 2),
-                        "LaTeX Válido": latex_status,
-                        "Idêntico": (
-                            "Sim" if metrics.get("is_identical", False) else "Não"
-                        ),
-                        "Resultado": content,
-                        "Status": "Sucesso",
-                    })
-                else:
-                    error_message = _friendly_error(
-                        response.get("error", "Erro na execução do modelo")
-                    )
-                    log.error(
-                        "Falha na execução do modelo para o par",
+                    start_t = time.time()
+                    try:
+                        response = await asyncio.wait_for(
+                            orchestrator.processar_ata(
+                                text_ata, model, allow_fallback=False
+                            ),
+                            timeout=PER_MODEL_TIMEOUT,
+                        )
+                    except asyncio.TimeoutError:
+                        response = {
+                            "status": "error",
+                            "error": f"Tempo limite de {PER_MODEL_TIMEOUT:.0f}s excedido.",
+                        }
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as error:
+                        response = {"status": "error", "error": str(error)}
+
+                    elapsed = time.time() - start_t
+                    if response.get("status") == "success":
+                        content = response.get("content") or ""
+                        resposta_bruta = _salvar_artefato(
+                            job_id, f"{prefixo_par}__{ocr_engine}__{model}.md", content
+                        )
+                        try:
+                            evaluation = await asyncio.to_thread(
+                                _evaluate_response, content, gabarito
+                            )
+                            metrics = evaluation["metrics"]
+                            latex_status = evaluation["latex_status"]
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as error:
+                            log.exception(
+                                "Erro ao calcular métricas",
+                                extra={
+                                    "job_id": job_id,
+                                    "pair": pair_index,
+                                    "file": filename,
+                                    "model": model,
+                                    "error": str(error),
+                                },
+                            )
+                            metrics = {}
+                            latex_status = "Não"
+
+                        results.append({
+                            "Arquivo": filename,
+                            "OCR": motor,
+                            "Modelo": model,
+                            "Provedor": model.split("/")[0].upper(),
+                            "Levenshtein Sim (%)": round(
+                                metrics.get("levenshtein_sim", 0), 2
+                            ),
+                            "Levenshtein Bruto (%)": round(
+                                metrics.get("levenshtein_sim_bruto", 0), 2
+                            ),
+                            "Cosseno Sim": round(metrics.get("cosine_sim", 0), 3),
+                            "Custo (USD)": round(response.get("cost", 0.0), 6),
+                            "Latência (s)": round(elapsed, 2),
+                            "LaTeX Válido": latex_status,
+                            "Idêntico": (
+                                "Sim" if metrics.get("is_identical", False) else "Não"
+                            ),
+                            "Resultado": content,
+                            "Resposta Bruta": resposta_bruta,
+                            "Status": "Sucesso",
+                        })
+                    else:
+                        error_message = _friendly_error(
+                            response.get("error", "Erro na execução do modelo")
+                        )
+                        log.error(
+                            "Falha na execução do modelo para o par",
+                            extra={
+                                "job_id": job_id,
+                                "pair": pair_index,
+                                "file": filename,
+                                "model": model,
+                                "error": error_message,
+                            },
+                        )
+                        failed = _failure_result(model, error_message, elapsed)
+                        failed["Arquivo"] = filename
+                        failed["OCR"] = motor
+                        results.append(failed)
+
+                    log.info(
+                        "Modelo concluído para o par",
                         extra={
                             "job_id": job_id,
                             "pair": pair_index,
                             "file": filename,
                             "model": model,
-                            "error": error_message,
+                            "status": results[-1]["Status"],
+                            "elapsed_seconds": elapsed,
                         },
                     )
-                    failed = _failure_result(model, error_message, elapsed)
-                    failed["Arquivo"] = filename
-                    results.append(failed)
-
-                log.info(
-                    "Modelo concluído para o par",
-                    extra={
-                        "job_id": job_id,
-                        "pair": pair_index,
-                        "file": filename,
-                        "model": model,
-                        "status": results[-1]["Status"],
-                        "elapsed_seconds": elapsed,
-                    },
-                )
-                job["results"] = list(results)
-                del response
+                    job["results"] = list(results)
+                    del response
+                text_ata = None
 
             log.info(
                 "Par concluído; liberando recursos temporários",
                 extra={"job_id": job_id, "pair": pair_index, "file": filename},
             )
-            del text_ata
             _remove_staged_file(temp_path, job_id)
             gc.collect()
 
@@ -604,15 +660,17 @@ async def run_benchmark(
     files: Optional[List[UploadFile]] = File(None),
     gabaritos: Optional[List[str]] = Form(None),
     models: str = Form(...),
-    ocr_engine: str = Form("paddle"),
+    ocr_engine: str = Form("both"),
     file: Optional[UploadFile] = File(None),
     gabarito: Optional[str] = Form(None),
 ):
-    if ocr_engine not in ("paddle", "tesseract"):
+    if ocr_engine not in ("both", *OCR_ENGINE_LABELS):
         raise HTTPException(
             status_code=400,
-            detail="Motor de OCR inválido. Escolha 'paddle' ou 'tesseract'.",
+            detail="Motor de OCR inválido. Use 'both', 'paddle' ou 'tesseract'.",
         )
+    # Por padrão cada ata passa pelos dois motores, para compará-los no mesmo lote.
+    ocr_engines = list(OCR_ENGINE_LABELS) if ocr_engine == "both" else [ocr_engine]
 
     upload_files = files or ([file] if file else [])
     answer_keys = gabaritos if gabaritos is not None else ([gabarito] if gabarito else [])
@@ -750,7 +808,7 @@ async def run_benchmark(
     )
 
     task = asyncio.create_task(
-        _run_benchmark_job(job_id, pairs, selected_models, ocr_engine)
+        _run_benchmark_job(job_id, pairs, selected_models, ocr_engines)
     )
     JOBS[job_id]["task"] = task
 
