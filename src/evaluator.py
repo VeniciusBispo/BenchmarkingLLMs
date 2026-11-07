@@ -5,6 +5,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 from typing import Dict, Any
 
 from src.logger import logger
+from src.services.markdown_table import conteudo_tabela
 
 
 class LLMEvaluator:
@@ -45,14 +46,20 @@ class LLMEvaluator:
         return Levenshtein.distance(gerado, gabarito) == 0
 
     def run_suite(self, gerado: str, gabarito: str) -> Dict[str, Any]:
-        lev = self.calcula_levenshtein(gerado, gabarito)
-        cos = self.calcula_cosseno(gerado, gabarito)
-        
+        # Compara o conteúdo das células: largura de colunas, cercas de código e
+        # nomes das colunas não dizem nada sobre a fidelidade da extração.
+        conteudo_gerado = conteudo_tabela(gerado)
+        conteudo_gabarito = conteudo_tabela(gabarito)
+        lev = self.calcula_levenshtein(conteudo_gerado, conteudo_gabarito)
+        lev_bruto = self.calcula_levenshtein(gerado, gabarito)
+        cos = self.calcula_cosseno(conteudo_gerado, conteudo_gabarito)
+
         return {
             "levenshtein_dist": lev["distancia"],
             "levenshtein_sim": lev["similaridade_percentual"],
+            "levenshtein_sim_bruto": lev_bruto["similaridade_percentual"],
             "cosine_sim": cos,
-            "is_identical": self.validar_equivalencia(gerado, gabarito)
+            "is_identical": self.validar_equivalencia(conteudo_gerado, conteudo_gabarito)
         }
 
 evaluator = LLMEvaluator()
