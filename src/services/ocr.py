@@ -12,7 +12,7 @@ from PIL import Image
 
 from src.exceptions import ExtractionError
 from src.logger import logger
-from src.services.text_cleaning import remover_numeracao_linhas
+from src.services.limpeza_sistema import limpar_paginas
 
 
 def _tesseract_padrao_windows() -> Optional[str]:
@@ -31,9 +31,9 @@ class OCRService:
     """Extract native PDF text and OCR scanned pages without retaining page images."""
 
     SUPPORTED_ENGINES = {"paddle", "tesseract"}
-    NATIVE_TEXT_MIN_LENGTH = 20
-    RENDER_SCALE = 2.0
-    MIN_PADDLE_CONFIDENCE = 0.5
+    # Mesmos critérios do sistema de atas (services/pdf_service.py).
+    DIGITAL_MIN_ALNUM_POR_PAGINA = 30
+    RENDER_DPI = 200
 
     def __init__(self) -> None:
         self.log = logger.getChild("OCRService")
@@ -57,7 +57,6 @@ class OCRService:
                     self._paddle_engine = PaddleOCR(
                         lang="pt",
                         use_angle_cls=True,
-                        use_gpu=False,
                         show_log=False,
                     )
         return self._paddle_engine
@@ -66,30 +65,12 @@ class OCRService:
         with self._recognition_lock:
             image_array = np.ascontiguousarray(np.asarray(image)[:, :, ::-1])
             result = self._get_paddle_engine().ocr(image_array, cls=True)
-        if not result:
+        # Mesma leitura de backend/ocr.py do sistema.
+        if not result or result[0] is None:
             return ""
-
-        lines = result[0] if len(result) == 1 and isinstance(result[0], list) else result
-        text_lines = []
-        confidences = []
-        for line in lines:
-            if not isinstance(line, (list, tuple)) or len(line) < 2:
-                continue
-            recognition = line[1]
-            if isinstance(recognition, (list, tuple)) and recognition:
-                text = recognition[0]
-                if isinstance(text, str) and text.strip():
-                    text_lines.append(text.strip())
-                    if len(recognition) > 1:
-                        try:
-                            confidences.append(float(recognition[1]))
-                        except (TypeError, ValueError):
-                            pass
-        if confidences and sum(confidences) / len(confidences) < OCRService.MIN_PADDLE_CONFIDENCE:
-            raise ExtractionError(
-                "A confiança média do PaddleOCR ficou abaixo do limite aceito."
-            )
-        return "\n".join(text_lines)
+        return "\n".join(
+            "\n".join(linha[1][0] for linha in pagina) for pagina in result if pagina
+        )
 
     @staticmethod
     def _tesseract_text(image: Image.Image) -> str:
@@ -121,8 +102,6 @@ class OCRService:
         if engine == "tesseract":
             try:
                 text = self._tesseract_text(image)
-                if not text.strip():
-                    raise ExtractionError("Tesseract não reconheceu texto na página.")
                 self.log.info(
                     "Página reconhecida pelo Tesseract",
                     extra={
@@ -144,6 +123,8 @@ class OCRService:
         try:
             text = self._paddle_text(image)
             if not text.strip():
+                if not allow_fallback:
+                    return ""  # como no sistema, página sem texto não é erro
                 raise ExtractionError("PaddleOCR não reconheceu texto na página.")
             self.log.info(
                 "Página reconhecida pelo PaddleOCR",
@@ -211,40 +192,35 @@ class OCRService:
             with fitz.open(path) as document:
                 if document.needs_pass:
                     raise ExtractionError("O PDF está protegido por senha.")
-                page_count = len(document)
-                for page_index in range(page_count):
-                    page = document.load_page(page_index)
-                    native_text = page.get_text("text").strip()
-                    if len(native_text) >= self.NATIVE_TEXT_MIN_LENGTH:
-                        page_texts.append(native_text)
-                        self.log.info(
-                            "Texto nativo extraído da página",
-                            extra={
-                                "file": path.name,
-                                "page": page_index + 1,
-                                "characters": len(native_text),
-                                "engine": "native",
-                            },
+                nativos = [page.get_text() for page in document]
+                alfanumericos = sum(c.isalnum() for texto in nativos for c in texto)
+                digital = (
+                    alfanumericos / max(1, len(nativos))
+                    > self.DIGITAL_MIN_ALNUM_POR_PAGINA
+                )
+                if digital:
+                    page_texts = nativos
+                    self.log.info(
+                        "PDF digital: texto extraído diretamente",
+                        extra={"file": path.name, "pages": len(nativos), "engine": "native"},
+                    )
+                else:
+                    for page_index in range(len(document)):
+                        page = document.load_page(page_index)
+                        pixmap = page.get_pixmap(dpi=self.RENDER_DPI)
+                        image = Image.frombytes(
+                            "RGB", (pixmap.width, pixmap.height), pixmap.samples
                         )
-                        continue
-
-                    pixmap = page.get_pixmap(
-                        matrix=fitz.Matrix(self.RENDER_SCALE, self.RENDER_SCALE),
-                        alpha=False,
-                    )
-                    image = Image.frombytes(
-                        "RGB", (pixmap.width, pixmap.height), pixmap.samples
-                    )
-                    try:
-                        page_texts.append(
-                            self._recognize_page(
-                                image, page_index + 1, engine, allow_fallback
+                        try:
+                            page_texts.append(
+                                self._recognize_page(
+                                    image, page_index + 1, engine, allow_fallback
+                                )
                             )
-                        )
-                    finally:
-                        image.close()
-                        del pixmap
-                        del page
+                        finally:
+                            image.close()
+                            del pixmap
+                            del page
         except ExtractionError:
             raise
         except Exception as error:
@@ -256,9 +232,7 @@ class OCRService:
                 f"Não foi possível processar o PDF {path.name}: {error}"
             ) from error
 
-        extracted_text = remover_numeracao_linhas(
-            "\n\n".join(text for text in page_texts if text.strip())
-        )
+        extracted_text = limpar_paginas(page_texts)
         if not extracted_text.strip():
             raise ExtractionError(f"Nenhum texto foi extraído do PDF {path.name}.")
         self.log.info(
