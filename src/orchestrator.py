@@ -11,7 +11,12 @@ from src.logger import logger
 from src.utils.env_manager import env_manager
 from src.services.resilience import resilient_client
 from src.services.pos_extracao import limpar_pontos
-from src.services.prompt_sistema import json_para_tabela, montar_prompt, parsear_resposta
+from src.services.prompt_sistema import (
+    definir_tipo_reuniao,
+    json_para_tabela,
+    montar_prompt,
+    parsear_resposta,
+)
 
 load_dotenv(override=True)
 
@@ -126,7 +131,9 @@ class LLMOrchestrator:
         resposta["raw_content"] = bruto
         try:
             # Mesma limpeza que o sistema aplica antes de salvar os pontos.
-            resposta["content"] = json_para_tabela(limpar_pontos(parsear_resposta(bruto)))
+            dados = limpar_pontos(parsear_resposta(bruto))
+            definir_tipo_reuniao(dados, texto_ata)
+            resposta["content"] = json_para_tabela(dados)
         except (ValueError, TypeError) as error:
             # O sistema também rejeita a ata quando não consegue ler o JSON.
             return {
