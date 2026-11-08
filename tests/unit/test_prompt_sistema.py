@@ -8,6 +8,7 @@ from src.services.markdown_table import conteudo_tabela, ler_tabela
 from src.services.pos_extracao import limpar_pontos
 from src.services.prompt_sistema import (
     PROMPT_SISTEMA,
+    definir_tipo_reuniao,
     json_para_tabela,
     montar_prompt,
     parsear_resposta,
@@ -39,6 +40,22 @@ def test_limpeza_pos_extracao_e_identica_a_do_sistema():
     sistema = EXTRATOR.parent / "pos_extracao.py"
     benchmark = Path(__file__).resolve().parents[2] / "src" / "services" / "pos_extracao.py"
     assert benchmark.read_bytes() == sistema.read_bytes()
+
+
+@pytest.mark.skipif(not EXTRATOR.is_file(), reason="repositório do sistema não encontrado")
+@pytest.mark.parametrize(
+    "no_sistema, no_benchmark",
+    [("limpeza.py", "limpeza_sistema.py"), ("classificador.py", "classificador_sistema.py")],
+)
+def test_modulos_copiados_sao_identicos_aos_do_sistema(no_sistema, no_benchmark):
+    benchmark = Path(__file__).resolve().parents[2] / "src" / "services" / no_benchmark
+    assert benchmark.read_bytes() == (EXTRATOR.parent / no_sistema).read_bytes()
+
+
+def test_tipo_da_reuniao_vem_do_cabecalho_da_ata():
+    dados = {"tipo_reuniao": "Conselho Departamental"}
+    definir_tipo_reuniao(dados, "COLEGIADO DO CURSO\nATA DA QUARTA REUNIÃO ORDINÁRIA REALIZADA EM")
+    assert dados["tipo_reuniao"] == "Colegiado"
 
 
 def test_limpeza_tira_prefixo_encerramento_e_corrige_caracteres():
