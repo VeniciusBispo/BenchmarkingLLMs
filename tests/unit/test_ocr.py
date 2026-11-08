@@ -65,18 +65,22 @@ def test_tesseract_is_used_when_paddle_returns_empty(ocr_page):
     tesseract.assert_called_once_with(ocr_page)
 
 
-def test_tesseract_is_used_when_paddle_confidence_is_low(ocr_page):
+def test_pagina_sem_texto_nao_e_erro_na_comparacao_de_motores(ocr_page):
+    service = OCRService()
+    with patch.object(service, "_paddle_text", return_value=""):
+        with patch.object(service, "_tesseract_text") as tesseract:
+            assert service._recognize_page(ocr_page, 3, allow_fallback=False) == ""
+
+    tesseract.assert_not_called()
+
+
+def test_paddle_le_o_resultado_como_o_sistema(ocr_page):
     service = OCRService()
     with patch.object(service, "_get_paddle_engine") as paddle_engine:
         paddle_engine.return_value.ocr.return_value = [
-            [[(0, 0), ("Texto incerto", 0.2)]]
+            [[(0, 0), ("Linha com baixa confiança", 0.2)], [(0, 0), ("Outra linha", 0.9)]]
         ]
-        with patch.object(
-            service, "_tesseract_text", return_value="Texto revisado"
-        ) as tesseract:
-            assert service._recognize_page(ocr_page, 4) == "Texto revisado"
-
-    tesseract.assert_called_once_with(ocr_page)
+        assert service._paddle_text(ocr_page) == "Linha com baixa confiança\nOutra linha"
 
 
 def test_both_ocr_errors_include_page_number(ocr_page):
