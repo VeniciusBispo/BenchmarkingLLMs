@@ -16,6 +16,8 @@ import json
 import re
 from typing import Any, Dict, List
 
+from src.services.classificador_sistema import detectar_tipo, detectar_tipo_da_ata
+
 PROMPT_SISTEMA = """Analise o texto de uma ata de reunião acadêmica e retorne um JSON com exatamente esta estrutura:
 {
   "data_reuniao": "YYYY-MM-DD",
@@ -85,6 +87,13 @@ def parsear_resposta(raw: str) -> Dict[str, Any]:
         if match:
             return json.loads(match.group(0))
         raise ValueError(f"Não foi possível converter a resposta da IA em JSON: {raw[:200]}")
+
+
+def definir_tipo_reuniao(dados: Dict[str, Any], texto: str) -> None:
+    """Mesma regra de _definir_tipo_reuniao: o cabeçalho da ata decide."""
+    pela_ata = detectar_tipo_da_ata(texto, TIPOS_CADASTRADOS)
+    pela_ia = detectar_tipo(dados.get("tipo_reuniao") or "", TIPOS_CADASTRADOS)
+    dados["tipo_reuniao"] = pela_ata or pela_ia or ""
 
 
 def _celula(valor: Any) -> str:
