@@ -28,7 +28,7 @@ def _prompt_do_sistema() -> str:
         if isinstance(no, ast.Assign) and any(
             getattr(alvo, "id", None) == "_PROMPT" for alvo in no.targets
         ):
-            return ast.literal_eval(no.value)
+            return str(ast.literal_eval(no.value))
     raise AssertionError("_PROMPT não encontrado em extrator.py")
 
 

@@ -210,7 +210,7 @@ def render_sidebar() -> str:
         st.caption("[GitHub](https://github.com) • [Docs](https://docs)")
 
     # Retorna seleção de página
-    return st.session_state.get("current_page", "🏠 Home")
+    return str(st.session_state.get("current_page", "🏠 Home"))
 
 
 def _validate_inputs(pdf, gabarito, models, apis_ok) -> tuple:

@@ -529,7 +529,7 @@ async def _run_benchmark_job(
                     )
                     job["results"] = list(results)
                     del response
-                text_ata = None
+                del text_ata
 
             log.info(
                 "Par concluído; liberando recursos temporários",
