@@ -1,6 +1,7 @@
 import subprocess
 import os
 import tempfile
+from typing import Optional
 import mlflow
 from pylatexenc.latexwalker import LatexWalker, LatexWalkerError
 
@@ -24,9 +25,9 @@ class LatexValidator:
             self.log.warning(f"LaTeX syntax error: {e}")
             return False
 
-    def check_integrity(self, tex_content: str, run_id: str = None) -> dict:
+    def check_integrity(self, tex_content: str, run_id: Optional[str] = None) -> dict:
         self.log.info("Checking LaTeX integrity", extra={"run_id": run_id})
-        
+
         if not self.validate_syntax(tex_content):
             result = {"status": "Syntax Error", "details": "Failed early parsing with pylatexenc"}
             if run_id:
@@ -45,7 +46,7 @@ class LatexValidator:
                     cwd=tmp_dir,
                     capture_output=True,
                     text=True,
-                    timeout=30
+                    timeout=30,
                 )
 
                 if process.returncode == 0:
@@ -60,19 +61,23 @@ class LatexValidator:
                         with open(log_file_path, "r", encoding="latin-1") as log_f:
                             lines = log_f.readlines()
                             error_log = "".join(lines[-5:])
-                    
+
                     if run_id:
                         mlflow.log_param("validation_status", "Compilation Failed")
                         artifact_path = os.path.join(self.output_dir, f"error_{run_id}.log")
                         with open(artifact_path, "w", encoding="utf-8") as art_f:
-                            art_f.write(f"STDOUT:\n{process.stdout}\n\nSTDERR:\n{process.stderr}\n\nLOG EXTRACT:\n{error_log}")
+                            art_f.write(
+                                f"STDOUT:\n{process.stdout}\n\n"
+                                f"STDERR:\n{process.stderr}\n\n"
+                                f"LOG EXTRACT:\n{error_log}"
+                            )
                         mlflow.log_artifact(artifact_path)
 
                     self.log.warning("LaTeX compilation failed")
                     return {
                         "status": "Compilation Failed",
                         "returncode": process.returncode,
-                        "error_summary": error_log
+                        "error_summary": error_log,
                     }
 
             except subprocess.TimeoutExpired:
@@ -81,5 +86,6 @@ class LatexValidator:
             except Exception as e:
                 self.log.error(f"LaTeX validation error: {e}", exc_info=True)
                 return {"status": "Error", "details": str(e)}
+
 
 validator = LatexValidator()

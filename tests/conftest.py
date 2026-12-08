@@ -3,7 +3,6 @@ Fixtures globais para testes.
 """
 
 import pytest
-from pathlib import Path
 
 from src.container import Container
 

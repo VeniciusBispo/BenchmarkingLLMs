@@ -18,9 +18,7 @@ def _celulas(linha: str) -> List[str]:
         partes = partes[1:]
     if partes and not partes[-1].strip():
         partes = partes[:-1]
-    return [
-        _QUEBRA_NA_CELULA.sub(" ", parte.replace("\\|", "|")).strip() for parte in partes
-    ]
+    return [_QUEBRA_NA_CELULA.sub(" ", parte.replace("\\|", "|")).strip() for parte in partes]
 
 
 def ler_tabela(markdown: str) -> Tuple[Optional[List[str]], List[List[str]]]:
@@ -75,6 +73,5 @@ def conteudo_tabela(markdown: str) -> str:
     if not linhas:
         return _ESPACOS.sub(" ", markdown or "").strip()
     return "\n".join(
-        " | ".join(_ESPACOS.sub(" ", celula).strip() for celula in linha)
-        for linha in linhas
+        " | ".join(_ESPACOS.sub(" ", celula).strip() for celula in linha) for linha in linhas
     )

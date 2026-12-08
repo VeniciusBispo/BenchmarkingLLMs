@@ -15,9 +15,11 @@ from src.services.prompt_sistema import (
 )
 
 # Repositório do sistema de atas ao lado deste (ou caminho em TCC_ATAS_REPO).
-EXTRATOR = Path(
-    os.getenv("TCC_ATAS_REPO", Path(__file__).resolve().parents[3] / "TCC-Bruna")
-) / "backend" / "extrator.py"
+EXTRATOR = (
+    Path(os.getenv("TCC_ATAS_REPO", Path(__file__).resolve().parents[3] / "TCC-Bruna"))
+    / "backend"
+    / "extrator.py"
+)
 
 
 def _prompt_do_sistema() -> str:
@@ -59,14 +61,24 @@ def test_tipo_da_reuniao_vem_do_cabecalho_da_ata():
 
 
 def test_limpeza_tira_prefixo_encerramento_e_corrige_caracteres():
-    dados = limpar_pontos({"pontos": [
-        {"numero": "1", "titulo": "Lei — art. 1",
-         "descricao_completa": "Item 1. Conforme $ 3º, custo de R$ 5,00 — aprovado."},
-        {"numero": "5", "titulo": "O que ocorrer",
-         "descricao_completa": "Item 5. Sem relatos. Não havendo mais nada a tratar, o "
-                               "presidente agradeceu. E eu, Fulano, lavrei a presente ata."},
-        {"numero": "2", "titulo": "X", "descricao_completa": "Item 3 da resolução."},
-    ]})["pontos"]
+    dados = limpar_pontos(
+        {
+            "pontos": [
+                {
+                    "numero": "1",
+                    "titulo": "Lei — art. 1",
+                    "descricao_completa": "Item 1. Conforme $ 3º, custo de R$ 5,00 — aprovado.",
+                },
+                {
+                    "numero": "5",
+                    "titulo": "O que ocorrer",
+                    "descricao_completa": "Item 5. Sem relatos. Não havendo mais nada a tratar, o "
+                    "presidente agradeceu. E eu, Fulano, lavrei a presente ata.",
+                },
+                {"numero": "2", "titulo": "X", "descricao_completa": "Item 3 da resolução."},
+            ]
+        }
+    )["pontos"]
     assert dados[0]["titulo"] == "Lei – art. 1"
     assert dados[0]["descricao_completa"] == "Conforme § 3º, custo de R$ 5,00 – aprovado."
     assert dados[1]["descricao_completa"] == "Sem relatos."
@@ -90,8 +102,17 @@ def test_resposta_json_vira_tabela_dos_gabaritos():
     tabela = json_para_tabela(dados)
     cabecalho, linhas = ler_tabela(tabela)
     assert cabecalho[0] == "Data da reunião"
-    assert linhas == [["2024-04-10", "Colegiado", "Ordinária", "Quarta", "1",
-                       "Informes", "Item 1. Linha um | dois"]]
+    assert linhas == [
+        [
+            "2024-04-10",
+            "Colegiado",
+            "Ordinária",
+            "Quarta",
+            "1",
+            "Informes",
+            "Item 1. Linha um | dois",
+        ]
+    ]
     assert conteudo_tabela(tabela).startswith("2024-04-10 | Colegiado")
 
 

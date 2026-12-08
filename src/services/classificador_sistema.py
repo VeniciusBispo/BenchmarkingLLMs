@@ -14,13 +14,15 @@ Cada intenção recebe uma pontuação baseada em múltiplos sinais:
 A intenção com maior pontuação vence.
 """
 
-import re           # Expressões regulares para padrões de texto
-import unicodedata  # Para remover acentos na normalização
+from __future__ import annotations
 
+import re  # Expressões regulares para padrões de texto
+import unicodedata  # Para remover acentos na normalização
 
 # =====================================================================
 # Normalização de texto
 # =====================================================================
+
 
 def normalizar(texto: str) -> str:
     """Remove acentos e converte para lowercase."""
@@ -35,29 +37,38 @@ def normalizar(texto: str) -> str:
 
 # Mapeamento de nomes de meses em português para números de dois dígitos
 MESES = {
-    "janeiro": "01", "fevereiro": "02", "março": "03", "marco": "03",
-    "abril": "04", "maio": "05", "junho": "06", "julho": "07",
-    "agosto": "08", "setembro": "09", "outubro": "10",
-    "novembro": "11", "dezembro": "12",
+    "janeiro": "01",
+    "fevereiro": "02",
+    "março": "03",
+    "marco": "03",
+    "abril": "04",
+    "maio": "05",
+    "junho": "06",
+    "julho": "07",
+    "agosto": "08",
+    "setembro": "09",
+    "outubro": "10",
+    "novembro": "11",
+    "dezembro": "12",
 }
 
 
 def detectar_data(pergunta: str) -> str | None:
     """Tenta extrair uma data da pergunta."""
     # dd/mm/aaaa ou dd-mm-aaaa
-    m = re.search(r'(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})', pergunta)
+    m = re.search(r"(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})", pergunta)
     if m:
         return f"{m.group(1)}/{m.group(2)}/{m.group(3)}"
 
     # "maio de 2025", "março 2025", "em maio/2025"
     lower = pergunta.lower()
     for nome, num in MESES.items():
-        m = re.search(rf'{nome}\s*(?:de\s+|/)?(\d{{4}})', lower)
+        m = re.search(rf"{nome}\s*(?:de\s+|/)?(\d{{4}})", lower)
         if m:
             return f"01/{num}/{m.group(1)}"
 
     # Apenas ano: "em 2025", "de 2025"
-    m = re.search(r'(?:em|de|ano)\s+(\d{4})', lower)
+    m = re.search(r"(?:em|de|ano)\s+(\d{4})", lower)
     if m:
         return f"01/01/{m.group(1)}"
 
@@ -69,9 +80,11 @@ def obter_tipos_cadastrados() -> list[dict]:
     Lista vazia se o banco estiver indisponível (o classificador é o fallback
     do chat e não pode quebrar por isso)."""
     try:
-        from backend.db import tipos_reuniao_cadastrados  # import tardio: módulo sem dependência de banco
+        from backend.db import (
+            tipos_reuniao_cadastrados,
+        )  # import tardio: módulo sem dependência de banco
 
-        return tipos_reuniao_cadastrados()
+        return list(tipos_reuniao_cadastrados())
     except Exception:
         return []
 
@@ -138,17 +151,18 @@ def detectar_tipo_da_ata(texto: str, tipos_cadastrados: list[dict] | None = None
     termos = _termos_dos_tipos(tipos_cadastrados)
     norm = _texto_comparavel(texto)
     # Algumas atas não têm "ATA DA" ("PRIMEIRA REUNIÃO EXTRAORDINÁRIA REALIZADA ...")
-    m = (_RE_INICIO_TITULO.search(norm[:_LIMITE_INICIO_TITULO])
-         or re.search(r"\breuniao\b", norm[:_LIMITE_INICIO_TITULO]))
+    m = _RE_INICIO_TITULO.search(norm[:_LIMITE_INICIO_TITULO]) or re.search(
+        r"\breuniao\b", norm[:_LIMITE_INICIO_TITULO]
+    )
     if not m:
         return None
-    resto = norm[m.end():m.end() + _LIMITE_TITULO]
+    resto = norm[m.end() : m.end() + _LIMITE_TITULO]
     fim = _RE_FIM_TITULO.search(resto)
-    titulo = resto[:fim.start()] if fim else resto
+    titulo = resto[: fim.start()] if fim else resto
     no_titulo = _ocorrencias(titulo, termos)
     if no_titulo:
         return min(no_titulo, key=lambda a: (a[0], -a[1]))[2]
-    no_cabecalho = _ocorrencias(norm[:m.start()], termos)
+    no_cabecalho = _ocorrencias(norm[: m.start()], termos)
     if no_cabecalho:
         return max(no_cabecalho, key=lambda a: (a[0] + a[1], a[1]))[2]
     return None
@@ -183,43 +197,64 @@ INTENCOES = {
             (2, ["pontos de pauta", "pontos", "pautas", "itens da pauta"]),
         ],
         "patterns": [
-            (5, r'quant[oa]s?\s+(?:pontos|pautas|itens|assuntos|temas)'),
-            (4, r'(?:numero|quantidade|total)\s+(?:de\s+)?(?:pontos|pautas|itens)'),
-            (3, r'(?:teve|existir?a?m?|houve|tem)\s+quant[oa]s?\s+(?:pontos|itens|pautas)'),
-            (3, r'quant[oa]s?.*(?:pauta|ponto|item|assunto|topico)'),
+            (5, r"quant[oa]s?\s+(?:pontos|pautas|itens|assuntos|temas)"),
+            (4, r"(?:numero|quantidade|total)\s+(?:de\s+)?(?:pontos|pautas|itens)"),
+            (3, r"(?:teve|existir?a?m?|houve|tem)\s+quant[oa]s?\s+(?:pontos|itens|pautas)"),
+            (3, r"quant[oa]s?.*(?:pauta|ponto|item|assunto|topico)"),
         ],
         "negative": ["reuniões", "reuniao", "reunioes"],
     },
-
     "contar_reunioes": {
         "keywords": [
-            (5, ["quantas reunioes", "quantas reuniões", "numero de reunioes", "quantidade de reunioes"]),
+            (
+                5,
+                [
+                    "quantas reunioes",
+                    "quantas reuniões",
+                    "numero de reunioes",
+                    "quantidade de reunioes",
+                ],
+            ),
             (3, ["total de reunioes", "total de reuniões"]),
             (2, ["quantas", "quantos"]),
         ],
         "patterns": [
-            (5, r'quant[oa]s?\s+reuni[oõ][ea]?s?'),
-            (4, r'(?:numero|quantidade|total)\s+(?:de\s+)?reuni[oõ]'),
-            (3, r'(?:teve|existir?a?m?|houve|tem)\s+quant[oa]s?\s+reuni'),
+            (5, r"quant[oa]s?\s+reuni[oõ][ea]?s?"),
+            (4, r"(?:numero|quantidade|total)\s+(?:de\s+)?reuni[oõ]"),
+            (3, r"(?:teve|existir?a?m?|houve|tem)\s+quant[oa]s?\s+reuni"),
         ],
         "negative": ["pontos", "pauta", "ponto"],
     },
-
     "listar_reunioes": {
         "keywords": [
-            (5, ["listar reunioes", "liste as reunioes", "quais reunioes", "quais foram as reunioes"]),
+            (
+                5,
+                [
+                    "listar reunioes",
+                    "liste as reunioes",
+                    "quais reunioes",
+                    "quais foram as reunioes",
+                ],
+            ),
             (4, ["mostrar reuniões", "exibir reuniões", "mostre as reuniões"]),
-            (3, ["reunioes houve", "reunioes ocorreram", "reunioes aconteceram", "reunioes realizadas"]),
+            (
+                3,
+                [
+                    "reunioes houve",
+                    "reunioes ocorreram",
+                    "reunioes aconteceram",
+                    "reunioes realizadas",
+                ],
+            ),
             (2, ["reuniões", "reunioes"]),
         ],
         "patterns": [
-            (5, r'(?:list[ae]r?|mostr[ae]r?|exib[aei]r?|quais)\s+(?:as\s+)?reuni[oõ]'),
-            (4, r'reuni[oõ][ea]?s?\s+(?:houve|ocorr|acontec|realiz|tiver|foram)'),
-            (3, r'(?:quais|que)\s+(?:foram\s+)?(?:as\s+)?reuni[oõ]'),
+            (5, r"(?:list[ae]r?|mostr[ae]r?|exib[aei]r?|quais)\s+(?:as\s+)?reuni[oõ]"),
+            (4, r"reuni[oõ][ea]?s?\s+(?:houve|ocorr|acontec|realiz|tiver|foram)"),
+            (3, r"(?:quais|que)\s+(?:foram\s+)?(?:as\s+)?reuni[oõ]"),
         ],
         "negative": ["quantas", "quantos", "pontos"],
     },
-
     "listar_pontos": {
         "keywords": [
             (5, ["quais pontos", "quais foram os pontos", "liste os pontos", "listar pontos"]),
@@ -232,20 +267,38 @@ INTENCOES = {
             (2, ["pontos", "pautas", "assuntos", "temas", "itens"]),
         ],
         "patterns": [
-            (5, r'(?:quais|liste|mostre|exib[ae])\s+(?:[oa]s?\s+)?(?:pontos|pautas|assuntos|temas|itens)'),
-            (5, r'o\s+que\s+(?:foi|foram|era)\s+(?:discutido|tratado|abordado|debatido|deliberado)'),
-            (4, r'(?:pontos|assuntos|temas|pautas)\s+(?:discutido|tratado|abordado|da\s+reuni)'),
-            (4, r'(?:sobre|acerca)\s+(?:o\s+)?que\s+(?:foi|foram|se)\s+(?:discuti|falou|trat|debat)'),
-            (3, r'(?:me\s+)?(?:diga|fale|conte|informe).*(?:pontos|pautas|assuntos|temas)'),
-            (3, r'(?:quais|que)\s+(?:foram\s+)?(?:os\s+)?(?:assuntos|temas|topicos)'),
+            (
+                5,
+                r"(?:quais|liste|mostre|exib[ae])\s+(?:[oa]s?\s+)?"
+                r"(?:pontos|pautas|assuntos|temas|itens)",
+            ),
+            (
+                5,
+                r"o\s+que\s+(?:foi|foram|era)\s+(?:discutido|tratado|abordado|debatido|deliberado)",
+            ),
+            (4, r"(?:pontos|assuntos|temas|pautas)\s+(?:discutido|tratado|abordado|da\s+reuni)"),
+            (
+                4,
+                r"(?:sobre|acerca)\s+(?:o\s+)?que\s+(?:foi|foram|se)\s+"
+                r"(?:discuti|falou|trat|debat)",
+            ),
+            (3, r"(?:me\s+)?(?:diga|fale|conte|informe).*(?:pontos|pautas|assuntos|temas)"),
+            (3, r"(?:quais|que)\s+(?:foram\s+)?(?:os\s+)?(?:assuntos|temas|topicos)"),
         ],
         "negative": ["quantos", "quantas"],
     },
-
     "presenca": {
         "keywords": [
             (5, ["quem participou", "quem esteve presente", "quem estava presente"]),
-            (5, ["quem faltou", "quem estava ausente", "quem nao compareceu", "quem não compareceu"]),
+            (
+                5,
+                [
+                    "quem faltou",
+                    "quem estava ausente",
+                    "quem nao compareceu",
+                    "quem não compareceu",
+                ],
+            ),
             (5, ["lista de presença", "lista de presenca"]),
             (4, ["presentes na reuniao", "ausentes na reuniao", "membros presentes"]),
             (4, ["quem compareceu", "quem foi", "quem veio", "quem apareceu"]),
@@ -254,28 +307,38 @@ INTENCOES = {
             (2, ["participou", "compareceu", "faltou"]),
         ],
         "patterns": [
-            (5, r'quem\s+(?:particip|esteve|estava|comparec|foi|veio|falt)'),
-            (4, r'(?:lista|relacao|relação)\s+(?:de\s+)?(?:presen[cç]a|ausentes|presentes)'),
-            (4, r'(?:presentes|ausentes|participantes)\s+(?:na|da|dessa?)\s+reuni'),
-            (3, r'(?:quais|que)\s+(?:membros|professores|docentes|pessoas)\s+(?:particip|estav|compar)'),
+            (5, r"quem\s+(?:particip|esteve|estava|comparec|foi|veio|falt)"),
+            (4, r"(?:lista|relacao|relação)\s+(?:de\s+)?(?:presen[cç]a|ausentes|presentes)"),
+            (4, r"(?:presentes|ausentes|participantes)\s+(?:na|da|dessa?)\s+reuni"),
+            (
+                3,
+                r"(?:quais|que)\s+(?:membros|professores|docentes|pessoas)\s+"
+                r"(?:particip|estav|compar)",
+            ),
         ],
         "negative": [],
     },
-
     "presidente": {
         "keywords": [
-            (5, ["quem presidiu", "quem foi o presidente", "presidente da sessao", "presidente da sessão"]),
+            (
+                5,
+                [
+                    "quem presidiu",
+                    "quem foi o presidente",
+                    "presidente da sessao",
+                    "presidente da sessão",
+                ],
+            ),
             (4, ["quem conduziu", "quem liderou", "presidida por", "presidiu a reuniao"]),
             (3, ["presidente", "presidiu"]),
         ],
         "patterns": [
-            (5, r'quem\s+(?:presidiu|conduziu|liderou|coordenou)'),
-            (5, r'(?:presidente|coordenador)\s+(?:da|dessa?)\s+(?:reuni|sess)'),
-            (4, r'quem\s+(?:foi|era|é)\s+(?:o\s+)?(?:presidente|coordenador)'),
+            (5, r"quem\s+(?:presidiu|conduziu|liderou|coordenou)"),
+            (5, r"(?:presidente|coordenador)\s+(?:da|dessa?)\s+(?:reuni|sess)"),
+            (4, r"quem\s+(?:foi|era|é)\s+(?:o\s+)?(?:presidente|coordenador)"),
         ],
         "negative": [],
     },
-
     "decisoes": {
         "keywords": [
             (5, ["o que foi decidido", "o que decidiram", "quais decisoes", "quais decisões"]),
@@ -286,14 +349,17 @@ INTENCOES = {
             (2, ["decisao", "decisão", "deliberação", "aprovação", "resultado"]),
         ],
         "patterns": [
-            (5, r'o\s+que\s+(?:foi|foram)\s+(?:decidido|aprovado|deliberado|votado|rejeitado)'),
-            (5, r'(?:quais|que)\s+(?:foram\s+)?(?:as\s+)?(?:decis[oõ]|delibera[cç][oõ]|aprova[cç][oõ])'),
-            (4, r'(?:resultado|desfecho|encaminhamento)\s+(?:da|das|dessa?)'),
-            (3, r'(?:aprovaram|decidiram|deliberaram|votaram|deferiram)'),
+            (5, r"o\s+que\s+(?:foi|foram)\s+(?:decidido|aprovado|deliberado|votado|rejeitado)"),
+            (
+                5,
+                r"(?:quais|que)\s+(?:foram\s+)?(?:as\s+)?"
+                r"(?:decis[oõ]|delibera[cç][oõ]|aprova[cç][oõ])",
+            ),
+            (4, r"(?:resultado|desfecho|encaminhamento)\s+(?:da|das|dessa?)"),
+            (3, r"(?:aprovaram|decidiram|deliberaram|votaram|deferiram)"),
         ],
         "negative": [],
     },
-
     "pontos_por_data": {
         "keywords": [
             (3, ["reuniao do dia", "reunião do dia", "reuniao de", "reunião de"]),
@@ -302,13 +368,12 @@ INTENCOES = {
             (2, ["em outubro", "em novembro", "em dezembro"]),
         ],
         "patterns": [
-            (3, r'(?:reuni[aã]o|ata)\s+(?:do\s+dia|de|realizada\s+em)'),
-            (2, r'\d{1,2}[/\-]\d{1,2}[/\-]\d{4}'),
+            (3, r"(?:reuni[aã]o|ata)\s+(?:do\s+dia|de|realizada\s+em)"),
+            (2, r"\d{1,2}[/\-]\d{1,2}[/\-]\d{4}"),
         ],
         "negative": [],
         "requires_date": True,
     },
-
     # Pontuada em classificar_intencao a partir dos nomes/apelidos do tipo
     # detectado (cadastrados pelo admin), não de palavras fixas aqui.
     "pontos_por_tipo": {
@@ -317,7 +382,6 @@ INTENCOES = {
         "negative": [],
         "requires_tipo": True,
     },
-
     "busca_texto": {
         "keywords": [],
         "patterns": [],
@@ -330,6 +394,7 @@ INTENCOES = {
 # =====================================================================
 # Classificação principal
 # =====================================================================
+
 
 def calcular_pontuacao(pergunta: str, intencao_config: dict) -> int:
     """Calcula a pontuação de uma intenção para uma dada pergunta."""
@@ -353,21 +418,20 @@ def calcular_pontuacao(pergunta: str, intencao_config: dict) -> int:
         if normalizar(neg) in lower:
             score -= 2
 
-    return score
+    return int(score)
 
 
 def classificar_intencao(pergunta: str, filtros: dict | None = None) -> dict:
     """
     Classifica a intenção do usuário usando pontuação.
-    
+
     Args:
         pergunta: texto da pergunta do usuário
         filtros: filtros ativos no frontend (para inferir contexto)
-    
+
     Returns:
         dict com 'intencao' e metadados relevantes (data, tipo, ord_extra)
     """
-    lower = pergunta.lower()
     norm = normalizar(pergunta)
 
     # Extrair entidades da pergunta
@@ -395,7 +459,8 @@ def classificar_intencao(pergunta: str, filtros: dict | None = None) -> dict:
         alternativas = "|".join(re.escape(t) for t in sorted(termos, key=len, reverse=True))
         norm_espacos = _texto_comparavel(pergunta)
         if alternativas and re.search(
-            rf"\b(?:reuni\w*|atas?|sess\w*)\s+(?:do|da|de|dos|das)\s+(?:{alternativas})\b", norm_espacos
+            rf"\b(?:reuni\w*|atas?|sess\w*)\s+(?:do|da|de|dos|das)\s+(?:{alternativas})\b",
+            norm_espacos,
         ):
             scores["pontos_por_tipo"] += 6
         elif alternativas and re.search(rf"\b(?:no|na|do|da)\s+(?:{alternativas})\b", norm_espacos):
@@ -405,32 +470,35 @@ def classificar_intencao(pergunta: str, filtros: dict | None = None) -> dict:
     # Se o frontend tem filtros muito específicos (1 reunião), boost em intenções que fazem sentido
     if filtros:
         tem_filtro_especifico = (
-            (filtros.get("data_inicio") and filtros.get("data_fim") and filtros["data_inicio"] == filtros["data_fim"])
-            or (filtros.get("data_inicio") and filtros.get("data_fim"))
-        )
+            filtros.get("data_inicio")
+            and filtros.get("data_fim")
+            and filtros["data_inicio"] == filtros["data_fim"]
+        ) or (filtros.get("data_inicio") and filtros.get("data_fim"))
         tem_tipo = bool(filtros.get("tipo_reuniao"))
         tem_keyword = bool(filtros.get("keyword"))
 
         # Se tem filtro de data/tipo/keyword e a pergunta é sobre pontos/presença/decisões, boost
         if tem_filtro_especifico or tem_tipo or tem_keyword:
             # Perguntas genéricas que em contexto filtrado significam "dessa reunião"
-            generico_sobre_conteudo = bool(re.search(
-                r'(o que|quais|sobre|conte|fale|diga|mostre|existir?a?m?|houve|teve|quant)',
-                norm
-            ))
+            generico_sobre_conteudo = bool(
+                re.search(
+                    r"(o que|quais|sobre|conte|fale|diga|mostre|existir?a?m?|houve|teve|quant)",
+                    norm,
+                )
+            )
             if generico_sobre_conteudo:
                 # Boost para intenções de conteúdo da reunião
                 scores["listar_pontos"] += 3
                 scores["contar_pontos"] += 2
 
             # "nessa reunião", "dessa reunião", "na reunião" → claramente sobre a reunião filtrada
-            if re.search(r'(nessa|dessa|na|da|esta|nesta)\s+reuni', norm):
+            if re.search(r"(nessa|dessa|na|da|esta|nesta)\s+reuni", norm):
                 scores["listar_pontos"] += 4
                 scores["contar_pontos"] += 3
                 scores["presenca"] += 3
 
     # === Selecionar intenção vencedora ===
-    melhor = max(scores, key=scores.get)
+    melhor = max(scores, key=lambda k: scores[k])
     melhor_score = scores[melhor]
 
     # Se score é 0 ou muito baixo, fallback para busca por texto

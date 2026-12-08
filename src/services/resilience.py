@@ -3,7 +3,7 @@ import time
 import json
 import os
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 import litellm
 from litellm import acompletion
 from src.logger import logger
@@ -39,7 +39,7 @@ class ResilientLLMClient:
     MAX_EMPTY_RETRIES = 3
     DEFAULT_TIMEOUT = 120.0
 
-    def __init__(self, fallback_chain: List[str] = None):
+    def __init__(self, fallback_chain: Optional[List[str]] = None):
         self.fallback_chain = fallback_chain or DEFAULT_FALLBACK_CHAIN
         self.log = logger.getChild("ResilientLLMClient")
 
@@ -47,7 +47,9 @@ class ResilientLLMClient:
         self.persist_dir = os.path.join(os.getcwd(), "logs", "resilience")
         os.makedirs(self.persist_dir, exist_ok=True)
 
-    def _save_state(self, run_id: str, attempt: int, model: str, error: str, kwargs: Dict[str, Any]):
+    def _save_state(
+        self, run_id: str, attempt: int, model: str, error: str, kwargs: Dict[str, Any]
+    ):
         """Persist state of a failed request to allow later recovery/debugging"""
         state_file = os.path.join(self.persist_dir, f"state_{run_id}.json")
         state_data = {
@@ -55,7 +57,7 @@ class ResilientLLMClient:
             "attempt": attempt,
             "model": model,
             "error": error,
-            "kwargs": {k: v for k, v in kwargs.items() if k != "api_key"}  # exclude sensitive data
+            "kwargs": {k: v for k, v in kwargs.items() if k != "api_key"},  # exclude sensitive data
         }
         try:
             with open(state_file, "w", encoding="utf-8") as f:
@@ -149,7 +151,7 @@ class ResilientLLMClient:
                     "Configure sua chave no painel 'Configurar APIs'."
                 ),
                 llm_provider=provider,
-                model=model
+                model=model,
             )
 
         if provider == "maritaca":
@@ -169,9 +171,7 @@ class ResilientLLMClient:
             if not fallback or fallback in models:
                 continue
             if not self.is_model_configured(fallback):
-                self.log.warning(
-                    f"Skipping fallback model '{fallback}': API key not configured."
-                )
+                self.log.warning(f"Skipping fallback model '{fallback}': API key not configured.")
                 continue
             models.append(fallback)
 
@@ -222,9 +222,7 @@ class ResilientLLMClient:
 
             for attempt, backoff in enumerate(self.BACKOFF_STEPS, 1):
                 try:
-                    response = await self._execute_and_validate(
-                        model_kwargs, run_id, validar_json
-                    )
+                    response = await self._execute_and_validate(model_kwargs, run_id, validar_json)
 
                     # If we reach here, the call succeeded and response is valid
                     self._cleanup_state(run_id)
@@ -272,7 +270,10 @@ class ResilientLLMClient:
                         await asyncio.sleep(backoff)
 
                 except (litellm.InternalServerError, litellm.ServiceUnavailableError) as e:
-                    error_msg = f"API Error (Overload/Server) on {current_model}. Waiting {backoff}s. Error: {str(e)}"
+                    error_msg = (
+                        f"API Error (Overload/Server) on {current_model}. "
+                        f"Waiting {backoff}s. Error: {str(e)}"
+                    )
                     self.log.warning(f"[{run_id}] {error_msg}")
                     self._save_state(run_id, attempt, current_model, str(e), model_kwargs)
                     last_error = e
@@ -297,7 +298,10 @@ class ResilientLLMClient:
                             raise
                         break
 
-                    error_msg = f"API Error (Overload/Server) on {current_model}. Waiting {backoff}s. Error: {str(e)}"
+                    error_msg = (
+                        f"API Error (Overload/Server) on {current_model}. "
+                        f"Waiting {backoff}s. Error: {str(e)}"
+                    )
                     self.log.warning(f"[{run_id}] {error_msg}")
                     self._save_state(run_id, attempt, current_model, str(e), model_kwargs)
                     last_error = e
@@ -307,7 +311,9 @@ class ResilientLLMClient:
                 except ValueError as e:
                     # Non-recoverable infrastructure error for this model?
                     # E.g. empty response repeatedly or invalid JSON repeatedly.
-                    error_msg = f"Validation Error on {current_model}: {str(e)}. Giving up on this model."
+                    error_msg = (
+                        f"Validation Error on {current_model}: {str(e)}. Giving up on this model."
+                    )
                     self.log.error(f"[{run_id}] {error_msg}")
                     self._save_state(run_id, attempt, current_model, str(e), model_kwargs)
                     last_error = e
@@ -322,8 +328,8 @@ class ResilientLLMClient:
                     break
 
             self.log.error(
-                f"[{run_id}] Model {current_model} failed after {len(self.BACKOFF_STEPS)} attempts. "
-                "Moving to fallback if available."
+                f"[{run_id}] Model {current_model} failed after "
+                f"{len(self.BACKOFF_STEPS)} attempts. Moving to fallback if available."
             )
 
         # If we exhausted all models
@@ -352,15 +358,12 @@ class ResilientLLMClient:
             kwargs.setdefault("timeout", timeout)
 
             try:
-                response = await asyncio.wait_for(
-                    acompletion(**kwargs),
-                    timeout=timeout + 10.0
-                )
+                response = await asyncio.wait_for(acompletion(**kwargs), timeout=timeout + 10.0)
             except asyncio.TimeoutError as exc:
                 raise litellm.Timeout(
                     message=f"Request to {model} timed out after {timeout:.0f}s",
-                    llm_provider=self._provider_from_model(model),
-                    model=model
+                    llm_provider=self._provider_from_model(str(model or "")),
+                    model=model,
                 ) from exc
 
             content = response.choices[0].message.content or ""
@@ -371,19 +374,26 @@ class ResilientLLMClient:
                 self.log.info(f"[{run_id}] Response interrupted (length). Requesting continuation.")
                 # Append the partial response to messages and ask to continue
                 messages.append({"role": "assistant", "content": content})
-                messages.append({"role": "user", "content": "A sua resposta foi cortada. Por favor, continue exatamente de onde parou."})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "A sua resposta foi cortada. Por favor, "
+                            "continue exatamente de onde parou."
+                        ),
+                    }
+                )
                 kwargs["messages"] = messages
 
                 try:
                     cont_response = await asyncio.wait_for(
-                        acompletion(**kwargs),
-                        timeout=timeout + 10.0
+                        acompletion(**kwargs), timeout=timeout + 10.0
                     )
                 except asyncio.TimeoutError as exc:
                     raise litellm.Timeout(
                         message=f"Continuation request to {model} timed out after {timeout:.0f}s",
-                        llm_provider=self._provider_from_model(model),
-                        model=model
+                        llm_provider=self._provider_from_model(str(model or "")),
+                        model=model,
                     ) from exc
 
                 cont_content = cont_response.choices[0].message.content or ""
@@ -409,21 +419,29 @@ class ResilientLLMClient:
                     json.loads(content_fixed)
                     # If valid, replace content with fixed version
                     response.choices[0].message.content = content_fixed
-                    return response
+                    return cast(litellm.ModelResponse, response)
                 except json.JSONDecodeError as e:
                     if validation_attempt >= self.MAX_VALIDATION_RETRIES:
-                        raise ValueError(f"Received invalid JSON consistently. Last error: {str(e)}")
+                        raise ValueError(
+                            f"Received invalid JSON consistently. Last error: {str(e)}"
+                        )
 
-                    self.log.warning(f"[{run_id}] Invalid JSON received. Sending correction prompt.")
+                    self.log.warning(
+                        f"[{run_id}] Invalid JSON received. Sending correction prompt."
+                    )
                     # Provide feedback to the model
-                    correction_msg = f"O JSON retornado é inválido. Erro de sintaxe: {str(e)}. Por favor, corrija e retorne APENAS um JSON válido. Conteúdo anterior: {content}"
+                    correction_msg = (
+                        f"O JSON retornado é inválido. Erro de sintaxe: {str(e)}. "
+                        "Por favor, corrija e retorne APENAS um JSON válido. "
+                        f"Conteúdo anterior: {content}"
+                    )
                     messages.append({"role": "assistant", "content": content})
                     messages.append({"role": "user", "content": correction_msg})
                     kwargs["messages"] = messages
                     continue  # Retry acompletion
 
             # Validation passed
-            return response
+            return cast(litellm.ModelResponse, response)
 
         raise ValueError("Validation loop exhausted without success.")
 

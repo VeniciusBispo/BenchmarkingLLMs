@@ -68,9 +68,7 @@ class OCRService:
         # Mesma leitura de backend/ocr.py do sistema.
         if not result or result[0] is None:
             return ""
-        return "\n".join(
-            "\n".join(linha[1][0] for linha in pagina) for pagina in result if pagina
-        )
+        return "\n".join("\n".join(linha[1][0] for linha in pagina) for pagina in result if pagina)
 
     @staticmethod
     def _tesseract_text(image: Image.Image) -> str:
@@ -87,7 +85,7 @@ class OCRService:
         # Via ambiente: no Windows, aspas em --tessdata-dir viram parte do caminho.
         if tessdata_dir:
             os.environ["TESSDATA_PREFIX"] = tessdata_dir
-        return pytesseract.image_to_string(image, lang="por").strip()
+        return str(pytesseract.image_to_string(image, lang="por")).strip()
 
     def _recognize_page(
         self,
@@ -204,14 +202,10 @@ class OCRService:
                         del page
                         continue
                     pixmap = page.get_pixmap(dpi=self.RENDER_DPI)
-                    image = Image.frombytes(
-                        "RGB", (pixmap.width, pixmap.height), pixmap.samples
-                    )
+                    image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
                     try:
                         page_texts.append(
-                            self._recognize_page(
-                                image, page_index + 1, engine, allow_fallback
-                            )
+                            self._recognize_page(image, page_index + 1, engine, allow_fallback)
                         )
                         ocr_pages += 1
                     finally:

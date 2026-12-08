@@ -76,9 +76,7 @@ class BenchmarkResult:
     def best_model(self) -> Optional[ModelResult]:
         """Retorna modelo com melhor score"""
         successful = [m for m in self.models if m.status == "success"]
-        return (
-            max(successful, key=lambda x: x.similarity_score) if successful else None
-        )
+        return max(successful, key=lambda x: x.similarity_score) if successful else None
 
     @property
     def cheapest_model(self) -> Optional[ModelResult]:

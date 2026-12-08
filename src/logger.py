@@ -5,6 +5,7 @@ Configuração centralizada de logging para o sistema.
 
 import logging
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -55,6 +56,7 @@ class StructuredLogger:
         self.logger.handlers = []
 
         # Configurar formatter
+        formatter: logging.Formatter
         if json_format:
             formatter = JsonFormatter()
         else:
@@ -64,9 +66,7 @@ class StructuredLogger:
             )
 
         # File handler
-        fh = logging.FileHandler(
-            self.log_dir / "benchmarking.log", encoding="utf-8"
-        )
+        fh = logging.FileHandler(self.log_dir / "benchmarking.log", encoding="utf-8")
         fh.setLevel(logging.DEBUG)
         fh.setFormatter(formatter)
         self.logger.addHandler(fh)
@@ -92,7 +92,7 @@ class StructuredLogger:
             0,
             message,
             (),
-            exc_info if exc_info else None,
+            sys.exc_info() if exc_info else None,
         )
 
         if extra:

@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List
 
 DEFAULT_MODELS: List[str] = [
     "groq/openai/gpt-oss-120b",

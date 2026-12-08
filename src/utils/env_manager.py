@@ -44,8 +44,9 @@ class EnvManager:
         if "streamlit" in sys.modules:
             try:
                 import streamlit as st
+
                 if key in st.session_state and st.session_state[key]:
-                    return st.session_state[key]
+                    return str(st.session_state[key])
             except Exception:
                 pass
 
@@ -81,6 +82,7 @@ class EnvManager:
                 if "streamlit" in sys.modules:
                     try:
                         import streamlit as st
+
                         st.session_state[key] = clean_value
                     except Exception:
                         # Fora do runtime do Streamlit (FastAPI/CLI) isso é esperado.

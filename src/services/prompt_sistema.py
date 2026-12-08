@@ -12,13 +12,14 @@ A resposta em JSON é convertida para a tabela Markdown usada pelos
 gabaritos, para que a métrica continue comparando ponto de pauta a ponto de
 pauta.
 """
+
 import json
 import re
 from typing import Any, Dict, List
 
 from src.services.classificador_sistema import detectar_tipo, detectar_tipo_da_ata
 
-PROMPT_SISTEMA = """Analise o texto de uma ata de reunião acadêmica e retorne um JSON com exatamente esta estrutura:
+PROMPT_SISTEMA = """Analise o texto de uma ata de reunião acadêmica e retorne um JSON com:
 {
   "data_reuniao": "YYYY-MM-DD",
   "tipo_reuniao": um destes nomes, exatamente como escrito: {TIPOS_REUNIAO},
@@ -32,12 +33,20 @@ PROMPT_SISTEMA = """Analise o texto de uma ata de reunião acadêmica e retorne 
     {
       "numero": "1",
       "titulo": "Ponto de pauta exatamente como descrito na pauta da ata",
-      "descricao_completa": "Texto completo do ponto exatamente como consta na ata, sem o prefixo Item N."
+      "descricao_completa": "Texto completo do ponto como consta na ata, sem o prefixo Item N."
     }
   ]
 }
-Regras: tipo_reuniao é o órgão que aparece no cabeçalho/título da ata; se nenhum nome corresponder, use string vazia. data_reuniao no formato YYYY-MM-DD. A descricao_completa começa logo depois de "Item N." e termina antes do próximo item. Não inclua na descricao_completa a fórmula de encerramento da reunião ("Não havendo mais nada a tratar...", com os agradecimentos e a lavratura da ata). Extraia quem lavrou a ata no campo lavrada_por.
-Fidelidade: copie titulo e descricao_completa exatamente como estão na ata, sem resumir, reescrever, omitir trechos ou trocar palavras por sinônimos. Corrija apenas erros de reconhecimento de caracteres, como acentos trocados ou ausentes ("reuniao", "jünior") e números no lugar de letras ("relat6rio"). Não corrija erros de concordância ou de redação do texto original.
+Regras: tipo_reuniao é o órgão que aparece no cabeçalho/título da ata; se nenhum nome
+corresponder, use string vazia. data_reuniao no formato YYYY-MM-DD. A descricao_completa começa
+logo depois de "Item N." e termina antes do próximo item. Não inclua na descricao_completa a
+fórmula de encerramento da reunião ("Não havendo mais nada a tratar...", com os agradecimentos
+e a lavratura da ata). Extraia quem lavrou a ata no campo lavrada_por.
+Fidelidade: copie titulo e descricao_completa exatamente como estão na ata, sem resumir,
+reescrever, omitir trechos ou trocar palavras por sinônimos. Corrija apenas erros de
+reconhecimento de caracteres, como acentos trocados ou ausentes ("reuniao", "jünior") e
+números no lugar de letras ("relat6rio"). Não corrija erros de concordância ou de redação do
+texto original.
 Retorne APENAS o JSON.
 
 Texto da ata:
@@ -49,8 +58,10 @@ TIPOS_CADASTRADOS: List[Dict[str, Any]] = [
     {"nome": "Colegiado", "apelidos": []},
     {"nome": "Conselho Departamental", "apelidos": ["departamento", "departamental", "conselho"]},
     {"nome": "NDE", "apelidos": ["núcleo docente", "núcleo docente estruturante"]},
-    {"nome": "Núcleo de Graduação em Sistema da Informação",
-     "apelidos": ["conselho de núcleo", "núcleo de graduação"]},
+    {
+        "nome": "Núcleo de Graduação em Sistema da Informação",
+        "apelidos": ["conselho de núcleo", "núcleo de graduação"],
+    },
 ]
 
 COLUNAS_TABELA = [
@@ -81,11 +92,17 @@ def parsear_resposta(raw: str) -> Dict[str, Any]:
     raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.MULTILINE)
     raw = re.sub(r"\s*```$", "", raw, flags=re.MULTILINE)
     try:
-        return json.loads(raw)
+        dados = json.loads(raw)
+        if not isinstance(dados, dict):
+            raise ValueError("A resposta JSON não é um objeto.")
+        return dados
     except json.JSONDecodeError:
         match = re.search(r"\{[\s\S]*\}", raw)
         if match:
-            return json.loads(match.group(0))
+            dados = json.loads(match.group(0))
+            if not isinstance(dados, dict):
+                raise ValueError("A resposta JSON não é um objeto.")
+            return dados
         raise ValueError(f"Não foi possível converter a resposta da IA em JSON: {raw[:200]}")
 
 

@@ -198,7 +198,11 @@ def _failure_result(model: str, message: str, elapsed: float = 0.0) -> Dict[str,
     return {
         "Modelo": model,
         "Provedor": model.split("/")[0].upper(),
+        "Score Geral (%)": 0,
+        "Campos Exatos (%)": 0,
+        "Token F1 (%)": 0,
         "Levenshtein Sim (%)": 0,
+        "Levenshtein Bruto (%)": 0,
         "Cosseno Sim": 0,
         "Custo (USD)": 0,
         "Latência (s)": round(elapsed, 2),
@@ -452,11 +456,23 @@ async def _run_benchmark_job(
                             metrics = {}
                             latex_status = "Não"
 
+                        campos_exatos = metrics.get("campos_exatos_sim")
                         results.append({
                             "Arquivo": filename,
                             "OCR": motor,
                             "Modelo": model,
                             "Provedor": model.split("/")[0].upper(),
+                            "Score Geral (%)": round(
+                                metrics.get("score_geral", 0), 2
+                            ),
+                            "Campos Exatos (%)": (
+                                round(campos_exatos, 2)
+                                if campos_exatos is not None
+                                else None
+                            ),
+                            "Token F1 (%)": round(
+                                metrics.get("token_f1", 0), 2
+                            ),
                             "Levenshtein Sim (%)": round(
                                 metrics.get("levenshtein_sim", 0), 2
                             ),

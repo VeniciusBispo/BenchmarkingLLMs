@@ -28,9 +28,7 @@ def test_tesseract_selection_skips_paddle(ocr_page):
     service = OCRService()
     with patch.object(service, "_paddle_text") as paddle:
         with patch.object(service, "_tesseract_text", return_value="Texto Tesseract"):
-            assert service._recognize_page(
-                ocr_page, 1, engine="tesseract"
-            ) == "Texto Tesseract"
+            assert service._recognize_page(ocr_page, 1, engine="tesseract") == "Texto Tesseract"
 
     paddle.assert_not_called()
 
@@ -43,12 +41,8 @@ def test_invalid_engine_is_rejected_before_opening_pdf():
 
 def test_tesseract_is_used_when_paddle_raises(ocr_page):
     service = OCRService()
-    with patch.object(
-        service, "_paddle_text", side_effect=RuntimeError("Paddle indisponível")
-    ):
-        with patch.object(
-            service, "_tesseract_text", return_value="Texto Tesseract"
-        ) as tesseract:
+    with patch.object(service, "_paddle_text", side_effect=RuntimeError("Paddle indisponível")):
+        with patch.object(service, "_tesseract_text", return_value="Texto Tesseract") as tesseract:
             assert service._recognize_page(ocr_page, 3) == "Texto Tesseract"
 
     tesseract.assert_called_once_with(ocr_page)
@@ -57,9 +51,7 @@ def test_tesseract_is_used_when_paddle_raises(ocr_page):
 def test_tesseract_is_used_when_paddle_returns_empty(ocr_page):
     service = OCRService()
     with patch.object(service, "_paddle_text", return_value=""):
-        with patch.object(
-            service, "_tesseract_text", return_value="Texto Tesseract"
-        ) as tesseract:
+        with patch.object(service, "_tesseract_text", return_value="Texto Tesseract") as tesseract:
             assert service._recognize_page(ocr_page, 3) == "Texto Tesseract"
 
     tesseract.assert_called_once_with(ocr_page)
@@ -86,9 +78,7 @@ def test_paddle_le_o_resultado_como_o_sistema(ocr_page):
 def test_both_ocr_errors_include_page_number(ocr_page):
     service = OCRService()
     with patch.object(service, "_paddle_text", side_effect=RuntimeError("Paddle falhou")):
-        with patch.object(
-            service, "_tesseract_text", side_effect=RuntimeError("Tesseract falhou")
-        ):
+        with patch.object(service, "_tesseract_text", side_effect=RuntimeError("Tesseract falhou")):
             with pytest.raises(ExtractionError, match="página 2"):
                 service._recognize_page(ocr_page, 2)
 

@@ -27,4 +27,6 @@ def test_preserva_numero_que_faz_parte_do_texto():
 
 
 def test_preserva_numero_de_quatro_digitos():
-    assert remover_numeracao_linhas("2024 foi um ano\n2025 também") == "2024 foi um ano\n2025 também"
+    assert (
+        remover_numeracao_linhas("2024 foi um ano\n2025 também") == "2024 foi um ano\n2025 também"
+    )

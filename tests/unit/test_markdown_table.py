@@ -12,14 +12,21 @@ def test_tabela_simples():
 
 
 def test_gabarito_sem_cabecalho_mantem_todas_as_linhas():
-    cabecalho, linhas = ler_tabela("| 10/04/2024 | Informes | A |\n| 10/04/2024 | O que ocorrer | B |")
+    cabecalho, linhas = ler_tabela(
+        "| 10/04/2024 | Informes | A |\n| 10/04/2024 | O que ocorrer | B |"
+    )
     assert cabecalho is None
     assert len(linhas) == 2
 
 
 def test_linha_sem_barra_final_continua_na_seguinte():
-    _, linhas = ler_tabela(CABECALHO + "| 10/04 | Informes | Primeira parte\nsegunda parte |\n| 11/04 | Outro | C |")
-    assert linhas == [["10/04", "Informes", "Primeira parte segunda parte"], ["11/04", "Outro", "C"]]
+    _, linhas = ler_tabela(
+        CABECALHO + "| 10/04 | Informes | Primeira parte\nsegunda parte |\n| 11/04 | Outro | C |"
+    )
+    assert linhas == [
+        ["10/04", "Informes", "Primeira parte segunda parte"],
+        ["11/04", "Outro", "C"],
+    ]
 
 
 def test_barra_invertida_no_fim_continua_na_seguinte():
@@ -38,19 +45,29 @@ def test_quebra_escrita_como_texto_na_celula():
 
 
 def test_texto_depois_da_tabela_e_ignorado():
-    _, linhas = ler_tabela("```markdown\n" + CABECALHO + "| 10/04 | Informes | Texto |\n```\nEspero ter ajudado.")
+    _, linhas = ler_tabela(
+        "```markdown\n" + CABECALHO + "| 10/04 | Informes | Texto |\n```\nEspero ter ajudado."
+    )
     assert linhas == [["10/04", "Informes", "Texto"]]
 
 
 def test_exporter_nao_perde_conteudo_de_celula_quebrada():
-    df = parse_markdown_table(CABECALHO + "| 10/04 | Informes | Primeira\nsegunda |\n| 11/04 | Outro | C | extra |")
+    df = parse_markdown_table(
+        CABECALHO + "| 10/04 | Informes | Primeira\nsegunda |\n| 11/04 | Outro | C | extra |"
+    )
     assert df.iloc[0, 2] == "Primeira segunda"
     assert df.iloc[1, 2] == "C | extra"
 
 
 def test_levenshtein_ignora_formatacao_da_tabela():
     gabarito = "| 10/04 | Informes | Texto da ata |"
-    resposta = "```markdown\n| Data da reunião | Ponto | Descrição |\n| :--- | :--- | :--- |\n|   10/04  |  Informes  |   Texto da ata   |\n```"
+    resposta = (
+        "```markdown\n"
+        "| Data da reunião | Ponto | Descrição |\n"
+        "| :--- | :--- | :--- |\n"
+        "|   10/04  |  Informes  |   Texto da ata   |\n"
+        "```"
+    )
     metricas = LLMEvaluator().run_suite(resposta, gabarito)
     assert metricas["levenshtein_sim"] == 100.0
     assert metricas["is_identical"] is True

@@ -2,9 +2,6 @@
 Testes unitários para validadores.
 """
 
-import pytest
-
-from src.exceptions import ValidationError
 from src.utils.validators import InputValidator
 
 
@@ -51,9 +48,7 @@ class TestValidateModels:
 
     def test_dynamic_nvidia_models_are_validated_against_discovered_catalog(self):
         model = "nvidia_nim/meta/example-instruct"
-        valid, msg = InputValidator.validate_models(
-            [model], allowed_models=[model]
-        )
+        valid, msg = InputValidator.validate_models([model], allowed_models=[model])
         assert valid is True
         assert msg == "OK"
 

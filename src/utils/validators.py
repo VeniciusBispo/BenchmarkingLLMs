@@ -6,8 +6,6 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from src.exceptions import ValidationError
-
 
 class InputValidator:
     """Validador de inputs do sistema"""
@@ -61,7 +59,8 @@ class InputValidator:
             if size_mb > InputValidator.MAX_FILE_SIZE_MB:
                 return (
                     False,
-                    f"Arquivo muito grande: {size_mb:.1f}MB (máx: {InputValidator.MAX_FILE_SIZE_MB}MB)",
+                    f"Arquivo muito grande: {size_mb:.1f}MB "
+                    f"(máx: {InputValidator.MAX_FILE_SIZE_MB}MB)",
                 )
 
             # Extensão?

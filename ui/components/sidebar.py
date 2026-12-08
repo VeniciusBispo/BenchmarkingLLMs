@@ -31,13 +31,14 @@ def render_sidebar() -> str:
             log.debug("Dark mode toggled", extra={"dark_mode": dark_mode})
 
             st.subheader("🔑 API Keys", divider=True)
-            st.info("As chaves são salvas apenas na sessão temporária do seu navegador para sua proteção.")
+            st.info(
+                "As chaves são salvas apenas na sessão temporária do seu navegador "
+                "para sua proteção."
+            )
 
             # Gemini
             with st.container(border=True):
-                st.markdown(
-                    "[📚 Gemini (Grátis)](https://aistudio.google.com/app/apikey)"
-                )
+                st.markdown("[📚 Gemini (Grátis)](https://aistudio.google.com/app/apikey)")
                 gemini_key = st.text_input(
                     "Chave Gemini",
                     type="password",
@@ -143,8 +144,7 @@ def render_sidebar() -> str:
 
             st.subheader("Arquivo & Gabarito")
             uploaded_pdf = st.file_uploader(
-                "📄 Upload da ATA (PDF)", type="pdf", help="Máximo 10MB",
-                key="sidebar_uploaded_pdf"
+                "📄 Upload da ATA (PDF)", type="pdf", help="Máximo 10MB", key="sidebar_uploaded_pdf"
             )
 
             gabarito_text = st.text_area(
@@ -152,7 +152,7 @@ def render_sidebar() -> str:
                 height=120,
                 placeholder="Cole aqui o texto esperado...",
                 help="Mínimo 10 caracteres",
-                key="sidebar_gabarito_text"
+                key="sidebar_gabarito_text",
             )
 
         st.divider()

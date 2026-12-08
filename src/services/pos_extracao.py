@@ -15,6 +15,7 @@ Também corrige duas confusões do OCR observadas nas atas do DSI:
 Este arquivo é copiado sem alteração para o repositório do benchmark
 (src/services/pos_extracao.py), que mede a extração do sistema.
 """
+
 import re
 from typing import Any, Dict
 
@@ -32,7 +33,7 @@ def limpar_descricao(descricao: str, numero: Any = None) -> str:
     prefixo = _PREFIXO_ITEM.match(texto)
     # Só remove se for o número deste ponto: 'Item 3 da resolução...' fica.
     if prefixo and (numero is None or prefixo.group(1) == str(numero).strip()):
-        texto = texto[prefixo.end():]
+        texto = texto[prefixo.end() :]
     texto = _ENCERRAMENTO.sub("", texto)
     return _corrigir_caracteres(texto).strip()
 

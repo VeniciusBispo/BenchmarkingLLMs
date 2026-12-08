@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
 import litellm
-import json
 
 from src.services.resilience import ResilientLLMClient
+
 
 class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -32,11 +32,11 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
         mock_response.choices = [MagicMock()]
         mock_response.choices[0].message.content = "Success"
         mock_response.choices[0].finish_reason = "stop"
-        
+
         mock_acompletion.side_effect = [
             litellm.RateLimitError(message="Rate Limit", llm_provider="test", model="test"),
             litellm.RateLimitError(message="Rate Limit", llm_provider="test", model="test"),
-            mock_response
+            mock_response,
         ]
 
         response = await self.client.call_with_resilience(model="original_model", messages=[])
@@ -52,10 +52,10 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
         mock_response.choices = [MagicMock()]
         mock_response.choices[0].message.content = "Fallback Success"
         mock_response.choices[0].finish_reason = "stop"
-        
+
         side_effects = [litellm.Timeout(message="Timeout", llm_provider="test", model="test")] * 5
         side_effects.append(mock_response)
-        
+
         mock_acompletion.side_effect = side_effects
 
         response = await self.client.call_with_resilience(model="original_model", messages=[])
@@ -74,9 +74,7 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(litellm.BadRequestError):
             await self.client.call_with_resilience(
-                model="groq/original_model",
-                messages=[],
-                allow_fallback=False
+                model="groq/original_model", messages=[], allow_fallback=False
             )
 
         self.assertEqual(mock_acompletion.call_count, 1)
@@ -91,9 +89,7 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(litellm.AuthenticationError):
             await self.client.call_with_resilience(
-                model="groq/original_model",
-                messages=[],
-                allow_fallback=True
+                model="groq/original_model", messages=[], allow_fallback=True
             )
 
         self.assertEqual(mock_acompletion.call_count, 1)
@@ -103,10 +99,7 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
         """Modelo principal sem chave deve falhar antes de chamar a API."""
         with patch("src.services.resilience.env_manager.get", return_value=None):
             with self.assertRaises(litellm.AuthenticationError):
-                await self.client.call_with_resilience(
-                    model="groq/original_model",
-                    messages=[]
-                )
+                await self.client.call_with_resilience(model="groq/original_model", messages=[])
 
         mock_acompletion.assert_not_called()
 
@@ -152,8 +145,7 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
 
         with patch("src.services.resilience.env_manager.get", side_effect=fake_get):
             response = await self.client.call_with_resilience(
-                model="groq/original_model",
-                messages=[]
+                model="groq/original_model", messages=[]
             )
 
         self.assertEqual(response.choices[0].message.content, "Fallback Success")
@@ -167,13 +159,14 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
         # Test simple JSON fix
         mock_response = MagicMock()
         mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = "```json\n{\"test\": 123}\n```"
+        mock_response.choices[0].message.content = '```json\n{"test": 123}\n```'
         mock_response.choices[0].finish_reason = "stop"
         mock_acompletion.return_value = mock_response
 
         kwargs = {"model": "test", "response_format": {"type": "json_object"}}
         response = await self.client.call_with_resilience(**kwargs)
-        self.assertEqual(response.choices[0].message.content, "{\"test\": 123}")
+        self.assertEqual(response.choices[0].message.content, '{"test": 123}')
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     unittest.main()

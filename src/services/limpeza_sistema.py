@@ -3,6 +3,7 @@
 
 Portado de app/pdf/cleaner.py do projeto Processamento-Inteligente-de-Atas-com-LLMs.
 """
+
 import math
 import re
 from collections import Counter
@@ -62,7 +63,8 @@ def _remover_boilerplate_repetido(paginas: list[str], min_repeticoes: int = 2) -
     # ORDINÁRIA REALIZADA EM ...") se repete como cabeçalho em todas as
     # páginas, e é a única fonte da ordem da reunião para a LLM.
     return ["\n".join(linhas_por_pagina[0])] + [
-        "\n".join(linha for linha in linhas if linha not in boilerplate) for linhas in linhas_por_pagina[1:]
+        "\n".join(linha for linha in linhas if linha not in boilerplate)
+        for linhas in linhas_por_pagina[1:]
     ]
 
 
