@@ -5,8 +5,6 @@ on:
     branches: [main]
     paths:
       - 'README.md'
-      - 'DEPLOY.md'
-      - 'CONTRIBUTING.md'
       - '.github/workflows/docs.yml'
 
 jobs:
@@ -25,14 +23,12 @@ jobs:
       run: |
         mkdir -p docs
         cp README.md docs/index.md
-        cp DEPLOY.md docs/deployment.md
-        cp CONTRIBUTING.md docs/contributing.md
     
     - name: Setup Pages
       uses: actions/configure-pages@v3
     
     - name: Upload artifact
-      uses: actions/upload-pages-artifact@v2
+      uses: actions/upload-pages-artifact@v3
       with:
         path: 'docs'
     

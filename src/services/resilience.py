@@ -20,6 +20,7 @@ PROVIDER_KEY_MAP = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "maritaca": "MARITACA_API_KEY",
+    "nvidia_nim": "NVIDIA_NIM_API_KEY",
 }
 
 

@@ -72,7 +72,7 @@ class TestBenchmarkResult:
         )
 
         model2 = ModelResult(
-            model="gemini/gemini-2.5-flash",
+            model="gemini/gemini-3.5-flash-lite",
             provider="GEMINI",
             content="Test content 2",
             metrics={

@@ -4,7 +4,7 @@ Validação robusta de inputs do sistema.
 
 import os
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, List, Optional, Tuple
 
 from src.exceptions import ValidationError
 
@@ -19,11 +19,19 @@ class InputValidator:
     VALID_MODELS = [
         "groq/openai/gpt-oss-120b",
         "groq/qwen/qwen3.8-27b",
-        "gemini/gemini-2.5-flash",
         "gemini/gemini-3.5-flash-lite",
         "openai/gpt-4o-mini",
         "maritaca/sabia-3",
     ]
+
+    @classmethod
+    def models_for_configured_apis(cls, configured_apis: Dict[str, bool]) -> List[str]:
+        """Retorna modelos cadastrados apenas para provedores com chave configurada."""
+        return [
+            model
+            for model in cls.VALID_MODELS
+            if configured_apis.get(model.split("/", 1)[0], False)
+        ]
 
     @staticmethod
     def validate_pdf(file_path: str) -> Tuple[bool, str]:
@@ -91,7 +99,9 @@ class InputValidator:
         return True, "OK"
 
     @staticmethod
-    def validate_models(models: list) -> Tuple[bool, str]:
+    def validate_models(
+        models: list, allowed_models: Optional[List[str]] = None
+    ) -> Tuple[bool, str]:
         """Valida lista de modelos"""
 
         if not models:
@@ -100,8 +110,9 @@ class InputValidator:
         if not isinstance(models, list):
             return False, "Modelos deve ser uma lista"
 
+        valid_models = InputValidator.VALID_MODELS if allowed_models is None else allowed_models
         for model in models:
-            if model not in InputValidator.VALID_MODELS:
+            if model not in valid_models:
                 return False, f"Modelo inválido: {model}"
 
         return True, "OK"

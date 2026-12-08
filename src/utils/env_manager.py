@@ -22,6 +22,7 @@ class EnvManager:
         "OPENAI_API_KEY",
         "MARITACA_API_KEY",
         "ANTHROPIC_API_KEY",
+        "NVIDIA_NIM_API_KEY",
     }
 
     @classmethod
@@ -122,6 +123,7 @@ class EnvManager:
             "groq": cls._is_usable_key(cls.get("GROQ_API_KEY")),
             "openai": cls._is_usable_key(cls.get("OPENAI_API_KEY")),
             "maritaca": cls._is_usable_key(cls.get("MARITACA_API_KEY")),
+            "nvidia_nim": cls._is_usable_key(cls.get("NVIDIA_NIM_API_KEY")),
         }
 
     @classmethod

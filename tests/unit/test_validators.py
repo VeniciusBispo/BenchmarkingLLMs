@@ -44,10 +44,35 @@ class TestValidateModels:
         """Modelos válidos passam na validação"""
         models = [
             "groq/openai/gpt-oss-120b",
-            "gemini/gemini-2.5-flash",
+            "gemini/gemini-3.5-flash-lite",
         ]
         valid, msg = InputValidator.validate_models(models)
         assert valid is True
+
+    def test_dynamic_nvidia_models_are_validated_against_discovered_catalog(self):
+        model = "nvidia_nim/meta/example-instruct"
+        valid, msg = InputValidator.validate_models(
+            [model], allowed_models=[model]
+        )
+        assert valid is True
+        assert msg == "OK"
+
+    def test_dynamic_nvidia_model_not_in_catalog_is_rejected(self):
+        valid, msg = InputValidator.validate_models(
+            ["nvidia_nim/meta/unlisted-model"],
+            allowed_models=["nvidia_nim/meta/listed-model"],
+        )
+        assert valid is False
+        assert "Modelo inválido" in msg
+
+    def test_models_are_limited_to_configured_providers(self):
+        models = InputValidator.models_for_configured_apis(
+            {"gemini": True, "groq": False, "openai": False, "maritaca": False}
+        )
+        assert models == ["gemini/gemini-3.5-flash-lite"]
+
+    def test_no_models_when_no_provider_is_configured(self):
+        assert InputValidator.models_for_configured_apis({}) == []
 
     def test_empty_models(self):
         """Lista vazia deve falhar"""

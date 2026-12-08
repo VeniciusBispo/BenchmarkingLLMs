@@ -2,6 +2,7 @@ import os
 import re
 import sys
 import time
+import hashlib
 import json
 import shutil
 import uuid
@@ -14,6 +15,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from litellm import acompletion
+import httpx
 import pandas as pd
 
 # Adicionar raiz do projeto ao path
@@ -58,7 +60,11 @@ TEMP_DIR = project_root / "temp"
 TEMP_DIR.mkdir(exist_ok=True)
 # Respostas brutas e texto de OCR de cada execução (pasta ignorada pelo git).
 RESPOSTAS_DIR = project_root / "output" / "respostas"
-OCR_ENGINE_LABELS = {"paddle": "PaddleOCR", "tesseract": "Tesseract"}
+OCR_ENGINE_ORDER = ("tesseract", "paddle")
+OCR_ENGINE_LABELS = {"tesseract": "Tesseract", "paddle": "PaddleOCR"}
+NVIDIA_NIM_API_BASE = "https://integrate.api.nvidia.com/v1"
+NVIDIA_NIM_MODEL_CACHE_TTL = 60
+NVIDIA_NIM_MODEL_CACHE: Dict[str, Tuple[float, List[str]]] = {}
 
 # Jobs de benchmark em memória. O servidor roda com um único worker, então
 # isso é suficiente para acompanhar o progresso em tempo real.
@@ -72,6 +78,7 @@ KEY_MAP = {
     "openai": "OPENAI_API_KEY",
     "maritaca": "MARITACA_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
+    "nvidia_nim": "NVIDIA_NIM_API_KEY",
 }
 
 
@@ -573,20 +580,89 @@ def _public_key(name: str) -> str:
     return value
 
 
+def _parse_nvidia_models(payload: Any) -> List[str]:
+    """Converte a resposta OpenAI-compatible da NVIDIA em nomes LiteLLM."""
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return []
+    return sorted(
+        {
+            f"nvidia_nim/{item['id'].strip()}"
+            for item in data
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and item["id"].strip()
+        }
+    )
+
+
+async def _discover_nvidia_models(api_key: str) -> Tuple[List[str], Optional[str]]:
+    cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    cached = NVIDIA_NIM_MODEL_CACHE.get(cache_key)
+    if cached and time.time() - cached[0] < NVIDIA_NIM_MODEL_CACHE_TTL:
+        return list(cached[1]), None
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(
+                f"{NVIDIA_NIM_API_BASE}/models",
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+    except httpx.RequestError as error:
+        log.warning(
+            "Falha de conexão ao consultar modelos NVIDIA NIM",
+            extra={"error_type": type(error).__name__},
+        )
+        return [], "Não foi possível conectar à API da NVIDIA NIM."
+
+    if response.status_code in (401, 403):
+        return [], "A NVIDIA NIM recusou a chave. Verifique a API key do NVIDIA NIM."
+    if response.status_code == 429:
+        return [], "Limite de consultas da NVIDIA NIM atingido; tente novamente em instantes."
+    if response.status_code >= 400:
+        log.warning(
+            "NVIDIA NIM não conseguiu listar modelos",
+            extra={"status_code": response.status_code},
+        )
+        return [], f"A NVIDIA NIM retornou HTTP {response.status_code} ao listar modelos."
+
+    try:
+        models = _parse_nvidia_models(response.json())
+    except ValueError:
+        log.warning("NVIDIA NIM retornou JSON inválido ao listar modelos")
+        return [], "A NVIDIA NIM retornou uma resposta inválida ao listar modelos."
+
+    if not models:
+        return [], "Nenhum modelo disponível foi retornado para essa chave NVIDIA NIM."
+
+    NVIDIA_NIM_MODEL_CACHE[cache_key] = (time.time(), models)
+    return models, None
+
+
 @app.get("/api/config")
 async def get_config():
     apis_configured = env_manager.get_configured_apis()
     configured_count = sum(1 for v in apis_configured.values() if v)
+    available_models = InputValidator.models_for_configured_apis(apis_configured)
+    model_discovery_errors = {}
+    nvidia_key = _public_key("NVIDIA_NIM_API_KEY")
+    if nvidia_key:
+        nvidia_models, discovery_error = await _discover_nvidia_models(nvidia_key)
+        available_models.extend(nvidia_models)
+        if discovery_error:
+            model_discovery_errors["nvidia_nim"] = discovery_error
 
     return {
         "status": "online",
         "configured_count": configured_count,
-        "available_models": InputValidator.VALID_MODELS,
+        "available_models": available_models,
+        "model_discovery_errors": model_discovery_errors,
         "keys": {
             "GEMINI_API_KEY": _public_key("GEMINI_API_KEY"),
             "GROQ_API_KEY": _public_key("GROQ_API_KEY"),
             "OPENAI_API_KEY": _public_key("OPENAI_API_KEY"),
             "MARITACA_API_KEY": _public_key("MARITACA_API_KEY"),
+            "NVIDIA_NIM_API_KEY": nvidia_key,
         }
     }
 
@@ -595,7 +671,13 @@ async def get_config():
 async def update_config(payload: Dict[str, str]):
     updated = []
     for key, val in payload.items():
-        if key in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "MARITACA_API_KEY"]:
+        if key in [
+            "GEMINI_API_KEY",
+            "GROQ_API_KEY",
+            "OPENAI_API_KEY",
+            "MARITACA_API_KEY",
+            "NVIDIA_NIM_API_KEY",
+        ]:
             # persist=True grava no .env para as chaves sobreviverem ao restart.
             if env_manager.set(key, val, persist=True):
                 updated.append(key)
@@ -603,10 +685,11 @@ async def update_config(payload: Dict[str, str]):
 
 
 TEST_MODELS = {
-    "GEMINI_API_KEY": "gemini/gemini-2.5-flash",
+    "GEMINI_API_KEY": "gemini/gemini-3.5-flash-lite",
     "GROQ_API_KEY": "groq/qwen/qwen3.8-27b",
     "OPENAI_API_KEY": "openai/gpt-4o-mini",
     "MARITACA_API_KEY": "maritaca/sabia-3",
+    "NVIDIA_NIM_API_KEY": "nvidia_nim",
 }
 
 
@@ -614,6 +697,16 @@ async def _test_key(key_name: str, model: str) -> Dict[str, Any]:
     key = _public_key(key_name)
     if not key:
         return {"configured": False, "valid": False, "message": "Não configurada"}
+
+    if key_name == "NVIDIA_NIM_API_KEY":
+        models, error = await _discover_nvidia_models(key)
+        if error:
+            return {"configured": True, "valid": False, "message": error}
+        return {
+            "configured": True,
+            "valid": True,
+            "message": f"Chave válida; {len(models)} modelos encontrados.",
+        }
 
     provider = model.split("/")[0]
     kwargs: Dict[str, Any] = {
@@ -683,7 +776,7 @@ async def run_benchmark(
             detail="Motor de OCR inválido. Use 'both', 'paddle' ou 'tesseract'.",
         )
     # Por padrão cada ata passa pelos dois motores, para compará-los no mesmo lote.
-    ocr_engines = list(OCR_ENGINE_LABELS) if ocr_engine == "both" else [ocr_engine]
+    ocr_engines = list(OCR_ENGINE_ORDER) if ocr_engine == "both" else [ocr_engine]
 
     upload_files = files or ([file] if file else [])
     answer_keys = gabaritos if gabaritos is not None else ([gabarito] if gabarito else [])
@@ -722,7 +815,27 @@ async def run_benchmark(
             detail="Formato de modelos inválido. Envie uma lista JSON de modelos.",
         )
 
-    valid, message = InputValidator.validate_models(selected_models)
+    allowed_models = InputValidator.models_for_configured_apis(
+        env_manager.get_configured_apis()
+    )
+    if any(
+        isinstance(model, str) and model.startswith("nvidia_nim/")
+        for model in selected_models
+    ):
+        nvidia_key = _get_key_for_model("nvidia_nim/model")
+        if not nvidia_key:
+            raise HTTPException(
+                status_code=400,
+                detail="Configure a chave NVIDIA NIM antes de selecionar seus modelos.",
+            )
+        nvidia_models, discovery_error = await _discover_nvidia_models(nvidia_key)
+        if discovery_error:
+            raise HTTPException(status_code=400, detail=discovery_error)
+        allowed_models.extend(nvidia_models)
+
+    valid, message = InputValidator.validate_models(
+        selected_models, allowed_models=allowed_models
+    )
     if not valid:
         raise HTTPException(status_code=400, detail=message)
 

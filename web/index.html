@@ -99,8 +99,8 @@
 
         <p class="mb-5 text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
           <i class="fa-solid fa-code-compare text-indigo-400"></i>
-          Cada PDF é lido pelo <strong class="text-slate-200">PaddleOCR</strong> e pelo
-          <strong class="text-slate-200">Tesseract</strong>, e os dois textos passam pelos mesmos modelos.
+          Cada PDF é lido primeiro pelo <strong class="text-slate-200">Tesseract</strong> e depois pelo
+          <strong class="text-slate-200">PaddleOCR</strong>; os dois textos passam pelos mesmos modelos.
         </p>
 
         <!-- Gabaritos (one for each PDF) -->
@@ -121,32 +121,8 @@
             </label>
             <button onclick="selectAllModels(true)" class="text-xs text-indigo-400 hover:underline">Selecionar todos</button>
           </div>
-          <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800" id="models-container">
-            <!-- Dynamically populated or default options -->
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="groq/openai/gpt-oss-120b" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">groq/openai/gpt-oss-120b</span>
-            </label>
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="groq/qwen/qwen3.8-27b" checked class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">groq/qwen/qwen3.8-27b</span>
-            </label>
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="gemini/gemini-2.5-flash" checked class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">gemini/gemini-2.5-flash</span>
-            </label>
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="gemini/gemini-3.5-flash-lite" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">gemini/gemini-3.5-flash-lite</span>
-            </label>
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="openai/gpt-4o-mini" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">openai/gpt-4o-mini</span>
-            </label>
-            <label class="flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none">
-              <input type="checkbox" name="model" value="maritaca/sabia-3" class="rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800">
-              <span class="truncate">maritaca/sabia-3</span>
-            </label>
+          <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800 max-h-64 overflow-y-auto" id="models-container">
+            <p class="text-xs text-slate-500">Carregando modelos...</p>
           </div>
         </div>
 
@@ -340,7 +316,7 @@
 
   <!-- Modal API Keys -->
   <div id="modal-keys" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
       <div class="flex justify-between items-center border-b border-slate-800 pb-3">
         <h3 class="text-lg font-bold text-white flex items-center gap-2">
           <i class="fa-solid fa-key text-amber-400"></i>
@@ -386,13 +362,20 @@
           </label>
           <input type="password" id="key-maritaca" placeholder="Chave Maritaca AI..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
         </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">
+            NVIDIA NIM API Key
+            <a href="https://build.nvidia.com/" target="_blank" class="text-indigo-400 font-normal hover:underline ml-1">(obter em NVIDIA Build)</a>
+          </label>
+          <input type="password" id="key-nvidia-nim" placeholder="nvapi-..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
       </div>
 
       <div id="key-test-results" class="hidden text-xs space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-xl p-3"></div>
 
       <div class="flex justify-end gap-3 pt-3 border-t border-slate-800">
         <button id="btn-test-keys" onclick="testApiKeys()" class="mr-auto px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition border border-slate-700">
-          <i class="fa-solid fa-plug-circle-check mr-1"></i> Testar chaves
+          <i class="fa-solid fa-plug-circle-check mr-1"></i> Salvar e testar chaves
         </button>
         <button onclick="toggleModal('modal-keys')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-400 hover:text-white transition">
           Cancelar
@@ -410,6 +393,7 @@
     let currentJobId = null;
     let progressTimer = null;
     let progressStartedAt = 0;
+    let modelSelectionInitialized = false;
 
     // Initial Load
     document.addEventListener("DOMContentLoaded", () => {
@@ -422,26 +406,87 @@
         const res = await fetch("/api/config");
         if (res.ok) {
           const data = await res.json();
-          document.getElementById("badge-api-count").innerText = `${data.configured_count}/4`;
+          document.getElementById("badge-api-count").innerText = `${data.configured_count}/5`;
           if (data.keys) {
             if (data.keys.GEMINI_API_KEY) document.getElementById("key-gemini").value = data.keys.GEMINI_API_KEY;
             if (data.keys.GROQ_API_KEY) document.getElementById("key-groq").value = data.keys.GROQ_API_KEY;
             if (data.keys.OPENAI_API_KEY) document.getElementById("key-openai").value = data.keys.OPENAI_API_KEY;
             if (data.keys.MARITACA_API_KEY) document.getElementById("key-maritaca").value = data.keys.MARITACA_API_KEY;
+            if (data.keys.NVIDIA_NIM_API_KEY) document.getElementById("key-nvidia-nim").value = data.keys.NVIDIA_NIM_API_KEY;
           }
+          renderAvailableModels(data.available_models, data.model_discovery_errors);
         }
       } catch (err) {
         console.error("Erro ao carregar configurações:", err);
       }
     }
 
-    async function saveApiKeys() {
-      const keys = {
+    function renderAvailableModels(models, discoveryErrors = {}) {
+      const container = document.getElementById("models-container");
+      const selectedBeforeRefresh = new Set(
+        Array.from(container.querySelectorAll("input[name='model']:checked"))
+          .map(input => input.value)
+      );
+      const availableModels = Array.isArray(models) ? models : [];
+      const errorMessages = Object.values(discoveryErrors || {}).filter(Boolean);
+      container.replaceChildren();
+
+      if (availableModels.length === 0) {
+        container.textContent = errorMessages.length
+          ? errorMessages.join(" ")
+          : "Configure uma chave de API para exibir os modelos.";
+        modelSelectionInitialized = false;
+        return;
+      }
+
+      if (errorMessages.length > 0) {
+        const notice = document.createElement("p");
+        notice.className = "text-xs text-amber-400";
+        notice.textContent = errorMessages.join(" ");
+        container.appendChild(notice);
+      }
+
+      const preferredDefaults = new Set([
+        "groq/qwen/qwen3.8-27b",
+        "gemini/gemini-3.5-flash-lite",
+      ]);
+      const selectedModels = modelSelectionInitialized
+        ? selectedBeforeRefresh
+        : new Set(availableModels.filter(model => preferredDefaults.has(model)));
+      if (!modelSelectionInitialized && selectedModels.size === 0) {
+        selectedModels.add(availableModels[0]);
+      }
+
+      availableModels.forEach(model => {
+        const label = document.createElement("label");
+        label.className = "flex items-center space-x-3 text-sm text-slate-300 hover:text-white cursor-pointer select-none";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.name = "model";
+        checkbox.value = model;
+        checkbox.checked = selectedModels.has(model);
+        checkbox.className = "rounded border-slate-700 text-indigo-600 focus:ring-0 bg-slate-800";
+        const name = document.createElement("span");
+        name.className = "truncate";
+        name.textContent = model;
+        label.append(checkbox, name);
+        container.appendChild(label);
+      });
+      modelSelectionInitialized = true;
+    }
+
+    function readApiKeys() {
+      return {
         GEMINI_API_KEY: document.getElementById("key-gemini").value.trim(),
         GROQ_API_KEY: document.getElementById("key-groq").value.trim(),
         OPENAI_API_KEY: document.getElementById("key-openai").value.trim(),
         MARITACA_API_KEY: document.getElementById("key-maritaca").value.trim(),
+        NVIDIA_NIM_API_KEY: document.getElementById("key-nvidia-nim").value.trim(),
       };
+    }
+
+    async function saveApiKeys() {
+      const keys = readApiKeys();
       try {
         const res = await fetch("/api/config", {
           method: "POST",
@@ -466,9 +511,17 @@
       btn.disabled = true;
       btn.classList.add("opacity-50");
       box.classList.remove("hidden");
-      box.innerHTML = '<div class="text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Testando chaves...</div>';
+      box.innerHTML = '<div class="text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Salvando e testando chaves...</div>';
 
       try {
+        const saveRes = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(readApiKeys())
+        });
+        if (!saveRes.ok) throw new Error("Falha ao salvar as chaves antes do teste.");
+        await loadConfig();
+
         const res = await fetch("/api/config/test", { method: "POST" });
         if (!res.ok) throw new Error("Falha ao testar as chaves.");
         const data = await res.json();
@@ -477,6 +530,7 @@
           GROQ_API_KEY: "Groq",
           OPENAI_API_KEY: "OpenAI",
           MARITACA_API_KEY: "Maritaca",
+          NVIDIA_NIM_API_KEY: "NVIDIA NIM",
         };
         box.innerHTML = Object.entries(data.results).map(([key, result]) => {
           const label = labels[key] || key;
@@ -605,7 +659,7 @@
 
         const data = await res.json();
         currentJobId = data.job_id;
-        updateProgress(10, "Lote iniciado com PaddleOCR e Tesseract. Processando pares em sequência...");
+        updateProgress(10, "Lote iniciado com Tesseract e PaddleOCR. Processando pares em sequência...");
 
         await pollBenchmark(currentJobId);
 

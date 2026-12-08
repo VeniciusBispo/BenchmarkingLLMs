@@ -110,6 +110,23 @@ class TestResilientLLMClient(unittest.IsolatedAsyncioTestCase):
 
         mock_acompletion.assert_not_called()
 
+    @patch("src.services.resilience.env_manager.get", return_value="nvapi-test-key")
+    @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
+    async def test_nvidia_nim_key_is_passed_to_litellm(self, mock_acompletion, _mock_get):
+        response = MagicMock()
+        response.choices = [MagicMock()]
+        response.choices[0].message.content = "OK"
+        response.choices[0].finish_reason = "stop"
+        mock_acompletion.return_value = response
+
+        await self.client.call_with_resilience(
+            model="nvidia_nim/meta/example-instruct",
+            messages=[],
+            allow_fallback=False,
+        )
+
+        self.assertEqual(mock_acompletion.call_args.kwargs["api_key"], "nvapi-test-key")
+
     @patch("asyncio.sleep", new_callable=AsyncMock)
     @patch("src.services.resilience.acompletion", new_callable=AsyncMock)
     async def test_skips_unconfigured_fallback(self, mock_acompletion, mock_sleep):

@@ -21,7 +21,8 @@ Este projeto permite benchmarking automatizado de diferentes modelos de LLM (Lar
 - 📥 **Exportação Múltipla** - CSV, JSON, Excel, LaTeX
 - 🔐 **Segurança** - Validação de inputs e isolamento de chaves de API em sessão temporária do navegador
 - 📝 **Logging Estruturado** - Rastreamento completo em JSON
-- 🔎 **OCR em dois motores** - PaddleOCR prioritário e Tesseract como fallback por página
+- 🧠 **NVIDIA NIM** - Descoberta dos modelos disponíveis para a chave configurada
+- 🔎 **OCR em dois motores** - Tesseract primeiro e PaddleOCR em seguida, para comparar os resultados
 - 🧪 **Suite de Testes** - Cobertura de 80%+ do código
 
 ## 🚀 Quick Start
@@ -33,6 +34,7 @@ Este projeto permite benchmarking automatizado de diferentes modelos de LLM (Lar
 - API keys (grátis):
   - [Google Gemini](https://aistudio.google.com/app/apikey)
   - [Groq](https://console.groq.com/keys)
+  - [NVIDIA NIM](https://build.nvidia.com/)
 
 ### Instalação
 
@@ -53,9 +55,10 @@ cp .env.example .env
 # Edite .env e adicione suas API keys
 ```
 
-O OCR de PDFs digitalizados usa PaddleOCR (CPU) como motor principal e Tesseract em
-português (`por`) como fallback por página. Além das dependências Python, instale o
-executável do Tesseract e os dados de idioma português; configure `TESSERACT_CMD`
+No benchmark padrão, PDFs digitalizados são processados primeiro pelo Tesseract em
+português (`por`) e depois pelo PaddleOCR (CPU), para comparar os resultados. Ao
+usar apenas PaddleOCR, o Tesseract continua disponível como fallback por página.
+Além das dependências Python, instale o executável do Tesseract e os dados de idioma português; configure `TESSERACT_CMD`
 quando o executável não estiver no `PATH`. O arquivo `tessdata/por.traineddata`
 incluído no projeto é usado automaticamente se estiver disponível. PDFs com texto
 nativo continuam usando a camada de texto existente, evitando OCR desnecessário.
@@ -117,6 +120,7 @@ benchmarking-llms/
 # LLM APIs
 GEMINI_API_KEY=sua_chave_aqui
 GROQ_API_KEY=sua_chave_aqui
+NVIDIA_NIM_API_KEY=sua_chave_nvidia_nim
 
 # Configuração
 LOG_LEVEL=INFO
@@ -127,10 +131,13 @@ ENVIRONMENT=production
 
 - `groq/openai/gpt-oss-120b`
 - `groq/qwen/qwen3.8-27b`
-- `gemini/gemini-2.5-flash`
 - `gemini/gemini-3.5-flash-lite`
 - `openai/gpt-4o-mini`
 - `maritaca/sabia-3`
+- `nvidia_nim/<modelo retornado pela NVIDIA NIM>`
+
+Os modelos NVIDIA NIM são carregados dinamicamente do endpoint de modelos da NVIDIA
+quando uma chave `NVIDIA_NIM_API_KEY` está configurada.
 
 ## 📊 Como Usar
 

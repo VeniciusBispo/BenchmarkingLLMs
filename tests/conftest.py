@@ -32,5 +32,5 @@ def sample_models():
     """Retorna lista de modelos"""
     return [
         "groq/openai/gpt-oss-120b",
-        "gemini/gemini-2.5-flash",
+        "gemini/gemini-3.5-flash-lite",
     ]
