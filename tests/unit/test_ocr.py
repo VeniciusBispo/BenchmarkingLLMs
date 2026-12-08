@@ -91,3 +91,29 @@ def test_both_ocr_errors_include_page_number(ocr_page):
         ):
             with pytest.raises(ExtractionError, match="página 2"):
                 service._recognize_page(ocr_page, 2)
+
+
+def test_mixed_pdf_runs_ocr_only_on_scanned_pages(tmp_path):
+    import fitz
+
+    pdf_path = tmp_path / "mixed.pdf"
+    doc = fitz.open()
+    page1 = doc.new_page()
+    page1.insert_text(
+        (72, 72),
+        "Ata de reuniao ordinaria com texto nativo suficiente para nao exigir OCR na pagina um.",
+    )
+    doc.new_page()  # page 2: no native text (simulates scanned page)
+    doc.save(pdf_path)
+    doc.close()
+
+    service = OCRService()
+    with patch.object(
+        service, "_recognize_page", return_value="Texto extraido via OCR na pagina dois"
+    ) as recognize:
+        result = service.extract_pdf_text(str(pdf_path), engine="paddle")
+
+    recognize.assert_called_once()
+    assert recognize.call_args[0][1] == 2
+    assert "texto nativo suficiente" in result
+    assert "Texto extraido via OCR na pagina dois" in result

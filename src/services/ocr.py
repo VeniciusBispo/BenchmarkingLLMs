@@ -192,35 +192,47 @@ class OCRService:
             with fitz.open(path) as document:
                 if document.needs_pass:
                     raise ExtractionError("O PDF está protegido por senha.")
-                nativos = [page.get_text() for page in document]
-                alfanumericos = sum(c.isalnum() for texto in nativos for c in texto)
-                digital = (
-                    alfanumericos / max(1, len(nativos))
-                    > self.DIGITAL_MIN_ALNUM_POR_PAGINA
-                )
-                if digital:
-                    page_texts = nativos
+                native_pages = 0
+                ocr_pages = 0
+                for page_index in range(len(document)):
+                    page = document.load_page(page_index)
+                    native_text = page.get_text()
+                    alnum_count = sum(c.isalnum() for c in native_text)
+                    if alnum_count > self.DIGITAL_MIN_ALNUM_POR_PAGINA:
+                        page_texts.append(native_text)
+                        native_pages += 1
+                        del page
+                        continue
+                    pixmap = page.get_pixmap(dpi=self.RENDER_DPI)
+                    image = Image.frombytes(
+                        "RGB", (pixmap.width, pixmap.height), pixmap.samples
+                    )
+                    try:
+                        page_texts.append(
+                            self._recognize_page(
+                                image, page_index + 1, engine, allow_fallback
+                            )
+                        )
+                        ocr_pages += 1
+                    finally:
+                        image.close()
+                        del pixmap
+                        del page
+                if ocr_pages == 0:
                     self.log.info(
                         "PDF digital: texto extraído diretamente",
-                        extra={"file": path.name, "pages": len(nativos), "engine": "native"},
+                        extra={"file": path.name, "pages": native_pages, "engine": "native"},
                     )
-                else:
-                    for page_index in range(len(document)):
-                        page = document.load_page(page_index)
-                        pixmap = page.get_pixmap(dpi=self.RENDER_DPI)
-                        image = Image.frombytes(
-                            "RGB", (pixmap.width, pixmap.height), pixmap.samples
-                        )
-                        try:
-                            page_texts.append(
-                                self._recognize_page(
-                                    image, page_index + 1, engine, allow_fallback
-                                )
-                            )
-                        finally:
-                            image.close()
-                            del pixmap
-                            del page
+                elif native_pages > 0:
+                    self.log.info(
+                        "PDF misto: texto nativo e OCR combinados por página",
+                        extra={
+                            "file": path.name,
+                            "native_pages": native_pages,
+                            "ocr_pages": ocr_pages,
+                            "engine": engine,
+                        },
+                    )
         except ExtractionError:
             raise
         except Exception as error:

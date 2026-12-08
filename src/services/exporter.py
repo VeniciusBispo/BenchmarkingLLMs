@@ -97,9 +97,10 @@ def escape_latex(text: str) -> str:
         '_': r'\_', '{': r'\{', '}': r'\}', '~': r'\textasciitilde{}',
         '^': r'\textasciicircum{}', '\\': r'\textbackslash{}',
     }
-    for char in sorted(replacements.keys(), key=len, reverse=True):
-        text = text.replace(char, replacements[char])
-    return text
+    regex = re.compile(
+        '|'.join(re.escape(key) for key in sorted(replacements.keys(), key=len, reverse=True))
+    )
+    return regex.sub(lambda match: replacements[match.group()], text)
 
 def gerar_latex_responses(df: pd.DataFrame) -> str:
     latex_content = r"""\documentclass{article}

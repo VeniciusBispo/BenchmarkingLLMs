@@ -85,25 +85,30 @@ async def run_benchmark():
                         model_stats["Sucessos LaTeX"] += 1
 
                     # 6. Avaliação Qualitativa (M4)
-                    eval_res = await evaluator.run_deepeval(
-                        input_text=prompt,
-                        actual_output=llm_res["content"],
-                        retrieval_context=[raw_content]
+                    eval_res = evaluator.run_suite(
+                        gerado=llm_res["content"],
+                        gabarito=raw_content,
                     )
-                    
-                    hallucination_res = evaluator.check_hallucination(
-                        main_output=llm_res["content"],
-                        stochastic_samples=stochastic_samples
+
+                    consistency_scores = [
+                        evaluator.calcula_cosseno(llm_res["content"], sample)
+                        for sample in stochastic_samples
+                    ]
+                    hallucination_consistency = (
+                        sum(consistency_scores) / len(consistency_scores)
+                        if consistency_scores
+                        else 0.0
                     )
 
                     # Coletar Métricas
                     model_stats["Custo Total"] += llm_res.get("cost", 0)
-                    model_stats["Notas Semânticas"].append(eval_res["semantic"]["score"])
-                    model_stats["Indices Alucinação"].append(hallucination_res["hallucination_consistency_score"])
+                    model_stats["Notas Semânticas"].append(eval_res["cosine_sim"])
+                    model_stats["Indices Alucinação"].append(hallucination_consistency)
 
                     # Logar resultados adicionais no MLflow
-                    mlflow.log_metric("semantic_score", eval_res["semantic"]["score"])
-                    mlflow.log_metric("hallucination_consistency", hallucination_res["hallucination_consistency_score"])
+                    mlflow.log_metric("semantic_score", eval_res["cosine_sim"])
+                    mlflow.log_metric("levenshtein_sim", eval_res["levenshtein_sim"])
+                    mlflow.log_metric("hallucination_consistency", hallucination_consistency)
 
                 except Exception as e:
                     print(f"Erro no pipeline para {model}: {e}")

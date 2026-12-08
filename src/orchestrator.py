@@ -27,8 +27,13 @@ class LLMOrchestrator:
     def __init__(self, experiment_name: str = EXPERIMENT_NAME):
         self.experiment_name = experiment_name
         self.log = logger.getChild("LLMOrchestrator")
-        mlflow.set_experiment(self.experiment_name)
+        self._mlflow_configured = False
         self.log.info("LLMOrchestrator initialized", extra={"experiment": experiment_name})
+
+    def _ensure_mlflow_experiment(self) -> None:
+        if not self._mlflow_configured:
+            mlflow.set_experiment(self.experiment_name)
+            self._mlflow_configured = True
 
     async def call_llm(self, **kwargs) -> Dict[str, Any]:
         model = kwargs.get("model", "unknown")
@@ -41,6 +46,7 @@ class LLMOrchestrator:
         start_time = time.perf_counter()
         
         try:
+            self._ensure_mlflow_experiment()
             with mlflow.start_run(run_name=f"Call-{model}-{int(time.time())}", nested=True):
                 mlflow.log_param("model", model)
                 mlflow.log_param("temperature", temperature)
